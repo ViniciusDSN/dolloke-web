@@ -16,48 +16,33 @@ export async function GET(request: Request) {
     const lrcData = await lrcResponse.json();
 
     const videos = ytResult.videos.slice(0, 8).map(v => ({
-      id: v.videoId, 
-      title: v.title, 
-      url: v.url, 
-      thumbnail: v.thumbnail, 
-      author: v.author.name, 
-      durationText: v.timestamp, 
-      seconds: v.seconds // Usaremos os segundos para comparar com a letra!
+      id: v.videoId, title: v.title, url: v.url, thumbnail: v.thumbnail, author: v.author.name, durationText: v.timestamp, seconds: v.seconds
     }));
 
-    let lyrics = Array.isArray(lrcData) ? lrcData.filter((track: any) => track.syncedLyrics) : [];
+    // Filtra apenas o que é relevante e separa por tipo
+    let lyrics = Array.isArray(lrcData) ? lrcData.map((track: any) => ({
+      id: track.id,
+      trackName: track.trackName,
+      artistName: track.artistName,
+      duration: track.duration,
+      syncedLyrics: track.syncedLyrics,
+      plainLyrics: track.plainLyrics
+    })).filter(t => t.syncedLyrics || t.plainLyrics) : [];
 
-    // === O MOTOR DE INTELIGÊNCIA "LRC MAIS PROVÁVEL" ===
+    // Reordena (priorizando sincronizadas que batem com o tempo do vídeo)
     if (videos.length > 0 && lyrics.length > 0) {
-      const topYt = videos[0]; // Assume que o 1º vídeo do YT é o correto
-      const ytStr = (topYt.title + " " + topYt.author).toLowerCase();
-
+      const topYt = videos[0];
       lyrics.sort((a, b) => {
-        let scoreA = 0;
-        let scoreB = 0;
-
-        // 1. Duração exata ou parecida (Margem de 5 segundos) -> A prova de ouro do Karaokê!
+        let scoreA = a.syncedLyrics ? 100 : 0;
+        let scoreB = b.syncedLyrics ? 100 : 0;
         if (Math.abs(a.duration - topYt.seconds) <= 5) scoreA += 50;
         if (Math.abs(b.duration - topYt.seconds) <= 5) scoreB += 50;
-
-        // 2. O Artista do LRC foi citado no título ou no canal do vídeo?
-        if (ytStr.includes(a.artistName.toLowerCase())) scoreA += 30;
-        if (ytStr.includes(b.artistName.toLowerCase())) scoreB += 30;
-
-        // 3. O nome da música bate perfeitamente com o que o usuário digitou?
-        if (a.trackName.toLowerCase().includes(q.toLowerCase())) scoreA += 10;
-        if (b.trackName.toLowerCase().includes(q.toLowerCase())) scoreB += 10;
-
-        return scoreB - scoreA; // Reordena do maior para o menor
+        return scoreB - scoreA;
       });
     }
 
-    // Pega apenas os 8 melhores após a reordenação
-    lyrics = lyrics.slice(0, 8);
-
-    return NextResponse.json({ videos, lyrics });
+    return NextResponse.json({ videos, lyrics: lyrics.slice(0, 8) });
   } catch (error) {
-    console.error("Erro na busca:", error);
     return NextResponse.json({ error: 'Falha na busca' }, { status: 500 });
   }
 }

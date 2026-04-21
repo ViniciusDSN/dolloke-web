@@ -51,9 +51,13 @@ export async function POST(request: Request) {
         state.tocando = null;
       }
       break;
-    case 'UPDATE_STATUS':
-      const item = state.fila.find((i: any) => i.id === body.id);
-      if (item) item.status = body.status;
+    case 'UPDATE_DATA':
+      const itemToUpdate = state.fila.find((i: any) => i.id === body.id);
+      if (itemToUpdate) {
+        if (body.status !== undefined) itemToUpdate.status = body.status;
+        if (body.instrumentalUrl !== undefined) itemToUpdate.instrumentalUrl = body.instrumentalUrl;
+        if (body.vocalsUrl !== undefined) itemToUpdate.vocalsUrl = body.vocalsUrl;
+      }
       break;
     case 'MOVE':
       const { index, direction } = body;

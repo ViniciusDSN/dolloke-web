@@ -2,43 +2,44 @@ import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
-export const dynamic = 'force-dynamic';
+// O diretório base onde as músicas processadas são guardadas
+const BASE_DIR = String.raw`C:\Users\drdro\OneDrive\Documentos\UVR\biblioteca`;
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const folder = searchParams.get('folder');
 
-  console.log(`\n[API STATUS] 🔍 Polling recebido para a pasta: "${folder}"`);
-
   if (!folder) {
-    console.log("[API STATUS] ❌ Erro: Nenhuma pasta foi enviada na URL.");
-    return NextResponse.json({ pronto: false });
+    return NextResponse.json({ error: 'Folder não especificado' }, { status: 400 });
   }
 
-  const songDir = path.join(String.raw`C:\Users\drdro\OneDrive\Documentos\UVR\biblioteca`, folder);
+  const songDir = path.join(BASE_DIR, folder);
 
   try {
+    // Se a pasta ainda nem existe, não está pronto
     if (!fs.existsSync(songDir)) {
-      console.log(`[API STATUS] ⚠️ A pasta "${songDir}" ainda não existe no Windows.`);
       return NextResponse.json({ pronto: false });
     }
 
-    const arquivos = fs.readdirSync(songDir);
-    console.log(`[API STATUS] 📁 Arquivos encontrados agora dentro da pasta:`, arquivos);
-
-    const hasVocal = arquivos.some(f => f.startsWith('vocal.'));
-    const hasInst = arquivos.some(f => f.startsWith('instrumental.'));
-
-    console.log(`[API STATUS] 🎤 Tem vocal? ${hasVocal} | 🎸 Tem instrumental? ${hasInst}`);
-
-    if (hasVocal && hasInst) {
-      console.log("[API STATUS] ✅ Tudo pronto! Avisando o Frontend que pode tocar.");
-      return NextResponse.json({ pronto: true });
-    }
+    // Lê todos os ficheiros dentro da pasta da música
+    const files = fs.readdirSync(songDir).map(f => f.toLowerCase());
     
-    return NextResponse.json({ pronto: false });
+    // Verifica se os áudios já foram separados pelo UVR
+    const hasInstrumental = files.some(f => f.startsWith('instrumental') && (f.endsWith('.wav') || f.endsWith('.mp3') || f.endsWith('.flac')));
+    const hasVocal = files.some(f => f.startsWith('vocal') && (f.endsWith('.wav') || f.endsWith('.mp3') || f.endsWith('.flac')));
+    
+    // ==========================================
+    // A NOVA REGRA DE SEGURANÇA
+    // ==========================================
+    // Verifica se o Python já gerou a matemática da pontuação
+    const hasNotas = files.includes('notas.json');
+
+    // A música SÓ está pronta quando os 3 ficheiros existirem
+    const isReady = hasInstrumental && hasVocal && hasNotas;
+
+    return NextResponse.json({ pronto: isReady });
   } catch (error) {
-    console.error("[API STATUS] ❌ Erro fatal ao tentar ler a pasta:", error);
+    // Em caso de erro de leitura do disco, assumimos que ainda não está pronto
     return NextResponse.json({ pronto: false });
   }
 }

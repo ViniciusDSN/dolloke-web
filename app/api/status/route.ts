@@ -2,7 +2,13 @@ import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
-// O diretório base onde as músicas processadas são guardadas
+// ==========================================
+// MAGIA ANTI-CACHE: Obriga o Next.js a rodar o código
+// toda vez em vez de entregar uma resposta velha da memória.
+// ==========================================
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 const BASE_DIR = String.raw`C:\Users\drdro\OneDrive\Documentos\UVR\biblioteca`;
 
 export async function GET(request: Request) {
@@ -15,31 +21,34 @@ export async function GET(request: Request) {
 
   const songDir = path.join(BASE_DIR, folder);
 
+  const noCacheHeaders = { 'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate' };
+
   try {
-    // Se a pasta ainda nem existe, não está pronto
     if (!fs.existsSync(songDir)) {
-      return NextResponse.json({ pronto: false });
+      return NextResponse.json({ pronto: false }, { headers: noCacheHeaders });
     }
 
-    // Lê todos os ficheiros dentro da pasta da música
+    // Verificar se o processo falhou (erro.json gravado pelo Python)
+    const erroPath = path.join(songDir, 'erro.json');
+    if (fs.existsSync(erroPath)) {
+      try {
+        const erroData = JSON.parse(fs.readFileSync(erroPath, 'utf-8'));
+        return NextResponse.json({ pronto: false, erro: erroData.erro || 'Erro desconhecido no processamento' }, { headers: noCacheHeaders });
+      } catch {
+        return NextResponse.json({ pronto: false, erro: 'Erro no processamento (detalhes indisponíveis)' }, { headers: noCacheHeaders });
+      }
+    }
+
     const files = fs.readdirSync(songDir).map(f => f.toLowerCase());
     
-    // Verifica se os áudios já foram separados pelo UVR
     const hasInstrumental = files.some(f => f.startsWith('instrumental') && (f.endsWith('.wav') || f.endsWith('.mp3') || f.endsWith('.flac')));
     const hasVocal = files.some(f => f.startsWith('vocal') && (f.endsWith('.wav') || f.endsWith('.mp3') || f.endsWith('.flac')));
-    
-    // ==========================================
-    // A NOVA REGRA DE SEGURANÇA
-    // ==========================================
-    // Verifica se o Python já gerou a matemática da pontuação
     const hasNotas = files.includes('notas.json');
 
-    // A música SÓ está pronta quando os 3 ficheiros existirem
     const isReady = hasInstrumental && hasVocal && hasNotas;
 
-    return NextResponse.json({ pronto: isReady });
+    return NextResponse.json({ pronto: isReady }, { headers: noCacheHeaders });
   } catch (error) {
-    // Em caso de erro de leitura do disco, assumimos que ainda não está pronto
-    return NextResponse.json({ pronto: false });
+    return NextResponse.json({ pronto: false }, { headers: noCacheHeaders });
   }
 }

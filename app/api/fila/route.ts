@@ -6,9 +6,18 @@ export const dynamic = 'force-dynamic';
 const stateFile = String.raw`C:\Users\drdro\OneDrive\Documentos\UVR\estado_fila.json`;
 
 function getState() {
+  const defaultConfig = { 
+    hostType: 'pc',  // PC é o modo principal agora
+    volumeGeral: 1.0, 
+    instVolume: 1.0, 
+    vocVolume: 0.5, 
+    vocalsEnabled: false 
+  };
+
   if (!fs.existsSync(stateFile)) {
-    return { fila: [], historico: [], tocando: null, jogadores: [], config: { hostType: 'tv', volumeGeral: 1.0 } };
+    return { fila: [], historico: [], tocando: null, jogadores: [], config: defaultConfig };
   }
+  
   try {
     const data = fs.readFileSync(stateFile, 'utf-8');
     const parsed = JSON.parse(data);
@@ -17,10 +26,10 @@ function getState() {
       historico: parsed.historico || [],
       tocando: parsed.tocando || null,
       jogadores: parsed.jogadores || [],
-      config: parsed.config || { hostType: 'tv', volumeGeral: 1.0 }
+      config: { ...defaultConfig, ...(parsed.config || {}) }
     };
   } catch {
-    return { fila: [], historico: [], tocando: null, jogadores: [], config: { hostType: 'tv', volumeGeral: 1.0 } };
+    return { fila: [], historico: [], tocando: null, jogadores: [], config: defaultConfig };
   }
 }
 
@@ -40,35 +49,50 @@ export async function POST(request: Request) {
     case 'ADD':
       state.fila.push(body.item);
       break;
+      
     case 'REMOVE':
       state.fila = state.fila.filter((i: any) => i.id !== body.id);
       break;
       
     case 'SET_HOST_TYPE':
-      if (!state.config) state.config = { hostType: 'tv', volumeGeral: 1.0 };
       state.config.hostType = body.type;
       break;
 
     case 'SET_VOLUME':
-      if (!state.config) state.config = { hostType: 'tv', volumeGeral: 1.0 };
       state.config.volumeGeral = body.volume;
       break;
 
-    case 'PLAY':
+    case 'SET_CONFIG':
+      if (body.volumeGeral !== undefined) state.config.volumeGeral = body.volumeGeral;
+      if (body.instVolume !== undefined) state.config.instVolume = body.instVolume;
+      if (body.vocVolume !== undefined) state.config.vocVolume = body.vocVolume;
+      if (body.vocalsEnabled !== undefined) state.config.vocalsEnabled = body.vocalsEnabled;
+      break;
+
+    case 'TOGGLE_PLAY':
+      if (state.tocando) {
+        state.tocando.isPlaying = !state.tocando.isPlaying;
+        state.tocando.syncTimestamp = Date.now();
+      }
+      break;
+
+    case 'PLAY': {
       const idx = state.fila.findIndex((i: any) => i.id === body.id);
       if (idx !== -1) {
-        const isPcMode = state.config?.hostType === 'pc';
+        const isPcMode = state.config.hostType === 'pc';
         state.tocando = {
           ...state.fila[idx],
-          fase: isPcMode ? 'cantando' : 'lobby', 
+          fase: 'lobby',  // MUDANÇA: Sempre abre lobby, tanto PC quanto TV
           syncTime: 0,
           syncTimestamp: Date.now(),
-          isPlaying: isPcMode // Se pular o lobby, já avisa que tá tocando
+          isPlaying: false  // Começa pausado até o lobby iniciar
         };
-        state.jogadores = isPcMode ? [{ id: 'local-pc', nome: 'Cantor Local (PC)', foto: null, score: 0 }] : [];
+        // MUDANÇA: Não cria jogador automático — o lobby cuida de registrar jogadores
+        state.jogadores = [];
         state.fila.splice(idx, 1);
       }
       break;
+    }
 
     case 'JOIN_LOBBY':
       if (state.tocando?.fase === 'lobby') {
@@ -81,7 +105,6 @@ export async function POST(request: Request) {
     case 'START_SONG':
       if (state.tocando) {
         state.tocando.fase = 'cantando';
-        // ZERA O RELÓGIO: Assim que o show começa, os 30s do lobby são apagados!
         state.tocando.syncTime = 0;
         state.tocando.syncTimestamp = Date.now();
         state.tocando.isPlaying = true;
@@ -104,17 +127,18 @@ export async function POST(request: Request) {
         state.tocando.syncTime = body.time;
         state.tocando.syncTimestamp = Date.now();
         if (body.isPlaying !== undefined) {
-          state.tocando.isPlaying = body.isPlaying; // Sincroniza o botão de Pause da TV
+          state.tocando.isPlaying = body.isPlaying;
         }
       }
       break;
 
-    case 'ADD_SCORE':
+    case 'ADD_SCORE': {
       const player = state.jogadores.find((j: any) => j.id === body.playerId);
       if (player) player.score += body.points;
       break;
+    }
 
-    case 'MOVE':
+    case 'MOVE': {
       const { index, direction } = body;
       if (index >= 0 && index < state.fila.length && index + direction >= 0 && index + direction < state.fila.length) {
         const temp = state.fila[index];
@@ -122,8 +146,9 @@ export async function POST(request: Request) {
         state.fila[index + direction] = temp;
       }
       break;
+    }
 
-    case 'UPDATE_DATA':
+    case 'UPDATE_DATA': {
       const item = state.fila.find((i: any) => i.id === body.id);
       if (item) {
         if (body.status) item.status = body.status;
@@ -131,6 +156,7 @@ export async function POST(request: Request) {
         if (body.vocalsUrl) item.vocalsUrl = body.vocalsUrl;
       }
       break;
+    }
   }
   
   saveState(state);

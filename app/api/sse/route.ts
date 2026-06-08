@@ -8,37 +8,56 @@ export async function GET(req: Request) {
   const stream = new ReadableStream({
     start(controller) {
       let lastModified = 0;
+      let lastContent = '';
 
-      const checkAndSendState = () => {
+      const sendState = () => {
         try {
-          if (fs.existsSync(stateFile)) {
-            const stats = fs.statSync(stateFile);
-            
-            if (stats.mtimeMs > lastModified) {
-              const data = fs.readFileSync(stateFile, 'utf-8');
-              
-              try {
-                // 1. Testa se o JSON é válido
-                const parsedData = JSON.parse(data);
-                // 2. Transforma em uma linha só (sem os \n que quebram o SSE)
-                const singleLineData = JSON.stringify(parsedData);
-                
-                lastModified = stats.mtimeMs;
-                // 3. Envia com segurança
-                controller.enqueue(new TextEncoder().encode(`data: ${singleLineData}\n\n`));
-              } catch (parseError) {
-                // Se o arquivo estiver sendo gravado naquele milissegundo, ele ignora silenciosamente
-              }
-            }
+          if (!fs.existsSync(stateFile)) return;
+
+          const stats = fs.statSync(stateFile);
+
+          // Só lê se o arquivo realmente mudou
+          if (stats.mtimeMs <= lastModified) return;
+
+          const data = fs.readFileSync(stateFile, 'utf-8');
+
+          // Evita reenviar conteúdo idêntico (race condition de mtime)
+          if (data === lastContent) {
+            lastModified = stats.mtimeMs;
+            return;
           }
-        } catch (e) {}
+
+          try {
+            const parsed = JSON.parse(data);
+            const singleLine = JSON.stringify(parsed);
+
+            lastModified = stats.mtimeMs;
+            lastContent = data;
+
+            controller.enqueue(new TextEncoder().encode(`data: ${singleLine}\n\n`));
+          } catch {
+            // JSON inválido (arquivo sendo escrito neste momento) — ignora
+          }
+        } catch {
+          // Erro de IO — ignora silenciosamente
+        }
       };
 
-      checkAndSendState();
-      const intervalId = setInterval(checkAndSendState, 500);
+      // Envio imediato do estado atual
+      sendState();
+
+      // Usa fs.watchFile como trigger principal (detecta mudanças reais)
+      // com fallback de polling a cada 2s para garantir robustez
+      const watcher = fs.watchFile(stateFile, { interval: 300 }, () => {
+        sendState();
+      });
+
+      // Fallback: polling lento para caso o watchFile falhe em algum edge case
+      const fallbackInterval = setInterval(sendState, 2000);
 
       req.signal.addEventListener('abort', () => {
-        clearInterval(intervalId);
+        fs.unwatchFile(stateFile);
+        clearInterval(fallbackInterval);
       });
     }
   });

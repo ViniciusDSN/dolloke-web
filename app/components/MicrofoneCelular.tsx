@@ -9,6 +9,38 @@ import { autoCorrelate, checkPitchMatch } from '../utils/audio';
 
 const TOLERANCIA_DIFICULDADE = 2.5;
 
+// Função auxiliar para verificar se estamos em uma pausa instrumental de verdade
+function isInstrumentalBreak(time: number, gabarito: { t: number; f: number }[] | null) {
+  if (!gabarito || gabarito.length === 0) return false;
+
+  const nextNote = gabarito.find(n => n.t >= time);
+  if (!nextNote) {
+    const lastNote = gabarito[gabarito.length - 1];
+    return time > lastNote.t + 2.0;
+  }
+
+  // Achar nota anterior
+  let prevNote = null;
+  for (let i = gabarito.length - 1; i >= 0; i--) {
+    if (gabarito[i].t < time) {
+      prevNote = gabarito[i];
+      break;
+    }
+  }
+
+  if (!prevNote) {
+    return nextNote.t - time > 2.0;
+  }
+
+  const gap = nextNote.t - prevNote.t;
+  if (gap >= 4.0 && time >= prevNote.t + 1.5 && time <= nextNote.t - 1.0) {
+    return true;
+  }
+
+  return false;
+}
+
+
 export default function MicrofoneCelular({ tocando, playerId, jogador, config }: { tocando: any; playerId: string; jogador?: any; config?: any }) {
   const [isListening, setIsListening] = useState(false);
   const [isHitting, setIsHitting] = useState(false);
@@ -169,10 +201,19 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
 
               setDebugInfo(`Cante para pontuar!`);
             } else {
-              setDebugInfo(`Pausa Instrumental...`);
+              if (isInstrumentalBreak(currentSongTime, notasGabaritoRef.current)) {
+                setDebugInfo(`Pausa Instrumental...`);
+              } else {
+                setDebugInfo(`Cante para pontuar!`);
+              }
             }
           } else if (pitch === -1 && tocandoRef.current?.isPlaying !== false) {
-            setDebugInfo(`Cante para pontuar!`);
+            const currentSongTime = currentSongTimeRef.current;
+            if (isInstrumentalBreak(currentSongTime, notasGabaritoRef.current)) {
+              setDebugInfo(`Pausa Instrumental...`);
+            } else {
+              setDebugInfo(`Cante para pontuar!`);
+            }
           }
 
           setIsHitting(hittingNow);

@@ -235,7 +235,12 @@ export default function KaraokePlayer({ lrcText, instrumentalUrl, vocalsUrl, thu
   useEffect(() => {
     if (modo !== 'tv' || !tocando) return;
     if (tocando.isPlaying === true && !isPlaying) {
-      instRef.current?.play(); vocRef.current?.play(); setIsPlaying(true);
+      if (instRef.current) {
+        if (vocRef.current) vocRef.current.currentTime = instRef.current.currentTime;
+        instRef.current.play();
+        vocRef.current?.play();
+      }
+      setIsPlaying(true);
     } else if (tocando.isPlaying === false && isPlaying) {
       instRef.current?.pause(); vocRef.current?.pause(); setIsPlaying(false);
     }
@@ -268,16 +273,32 @@ export default function KaraokePlayer({ lrcText, instrumentalUrl, vocalsUrl, thu
 
   const handlePlayEvent = () => {
     setIsPlaying(true);
-    if (instRef.current) syncWithServer(true, instRef.current.currentTime);
+    if (instRef.current) {
+      syncWithServer(true, instRef.current.currentTime);
+      if (vocRef.current) {
+        vocRef.current.currentTime = instRef.current.currentTime;
+        vocRef.current.play().catch(() => {});
+      }
+    }
   };
 
   const handlePauseEvent = () => {
     setIsPlaying(false);
-    if (instRef.current) syncWithServer(false, instRef.current.currentTime);
+    if (instRef.current) {
+      syncWithServer(false, instRef.current.currentTime);
+      if (vocRef.current) {
+        vocRef.current.pause();
+      }
+    }
   };
 
   const handleSeekedEvent = () => {
-    if (instRef.current) syncWithServer(!instRef.current.paused, instRef.current.currentTime);
+    if (instRef.current) {
+      syncWithServer(!instRef.current.paused, instRef.current.currentTime);
+      if (vocRef.current) {
+        vocRef.current.currentTime = instRef.current.currentTime;
+      }
+    }
   };
 
   const togglePlay = () => {
@@ -295,6 +316,15 @@ export default function KaraokePlayer({ lrcText, instrumentalUrl, vocalsUrl, thu
     if (!instRef.current) return;
     const curr = instRef.current.currentTime;
     setCurrentTime(curr);
+
+    // Sincronizar apenas em caso de desvio extremo (e.g. travamento/buffering de rede > 300ms)
+    // Evita picotar o áudio vocal com seeks constantes durante a reprodução normal
+    if (vocRef.current && !vocRef.current.paused) {
+      const drift = Math.abs(vocRef.current.currentTime - curr);
+      if (drift > 0.3) {
+        vocRef.current.currentTime = curr;
+      }
+    }
 
     if (Math.abs(curr - lastSyncRef.current) > 10) {
       syncWithServer(true, curr);
@@ -383,7 +413,7 @@ export default function KaraokePlayer({ lrcText, instrumentalUrl, vocalsUrl, thu
         onPlay={handlePlayEvent} onPause={handlePauseEvent} onSeeked={handleSeekedEvent}
         onTimeUpdate={handleTimeUpdate} onLoadedMetadata={handleLoadedMetadata} onEnded={handleEnded}
       />
-      <audio ref={vocRef} src={vocalsUrl} autoPlay />
+      <audio ref={vocRef} src={vocalsUrl} preload="auto" />
 
       <div className="flex flex-1 gap-4 min-h-0">
 
@@ -452,11 +482,39 @@ export default function KaraokePlayer({ lrcText, instrumentalUrl, vocalsUrl, thu
                   let pauseIndicator = null;
                   if (diff === 1) {
                     const prevLineTime = index > 0 ? lyrics[index - 1].time : 0;
-                    const gap = line.time - prevLineTime;
                     const timeUntil = line.time - currentTime;
 
-                    if (gap > 8 && timeUntil > 0 && currentTime > prevLineTime + 3) {
-                      const progress = Math.max(0, Math.min(100, ((currentTime - (prevLineTime + 3)) / (gap - 3)) * 100));
+                    // Tentar calcular usando as notas reais do gabarito
+                    const gabarito = notasGabaritoRef.current;
+                    let endOfPrevSinging = prevLineTime;
+                    let startOfNextSinging = line.time;
+                    const hasGabarito = gabarito && gabarito.length > 0;
+
+                    if (hasGabarito) {
+                      // Primeira nota da próxima frase (com margem de tolerância de 2s)
+                      const nextNote = gabarito.find(n => n.t >= line.time - 2);
+                      if (nextNote) {
+                        startOfNextSinging = nextNote.t;
+                      }
+                      
+                      // Última nota da frase anterior
+                      let lastPrevNote = null;
+                      for (let i = gabarito.length - 1; i >= 0; i--) {
+                        if (gabarito[i].t < startOfNextSinging - 2) {
+                          lastPrevNote = gabarito[i];
+                          break;
+                        }
+                      }
+                      if (lastPrevNote) {
+                        endOfPrevSinging = lastPrevNote.t;
+                      }
+                    }
+
+                    const gap = startOfNextSinging - endOfPrevSinging;
+                    const startShowingTime = endOfPrevSinging + (hasGabarito ? 1.5 : 3.0);
+
+                    if (gap > (hasGabarito ? 5.0 : 8.0) && timeUntil > 0 && currentTime > startShowingTime && currentTime < startOfNextSinging) {
+                      const progress = Math.max(0, Math.min(100, ((currentTime - startShowingTime) / (startOfNextSinging - startShowingTime)) * 100));
                       pauseIndicator = (
                         <div className="w-full flex flex-col items-center my-6 md:my-8 opacity-80 fade-scale">
                           <span className={`text-zinc-500 font-black tracking-[0.4em] uppercase mb-4 ${isTV ? 'text-sm md:text-base' : 'text-xs'}`}>Pausa Instrumental</span>

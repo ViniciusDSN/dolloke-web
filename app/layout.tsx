@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Dolloke Karaoke",
+  title: "Dolloke",
   description: "Karaokê local com separação de voz por IA, pontuação em tempo real e suporte a múltiplos microfones.",
-  icons: { icon: "/favicon.ico" },
+  icons: { icon: "/logo.png" },
 };
 
 export default function RootLayout({

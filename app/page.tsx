@@ -28,7 +28,12 @@ import KaraokePlayer from './components/KaraokePlayer';
 // PÁGINA PRINCIPAL — ORQUESTRADOR
 // ==========================================
 export default function Home() {
-  const globalState = useSSE();
+  const livePitchesRef = React.useRef<Record<string, number>>({});
+  const handlePitchUpdate = React.useCallback((data: { playerId: string; pitch: number }) => {
+    livePitchesRef.current[data.playerId] = data.pitch;
+  }, []);
+
+  const globalState = useSSE(handlePitchUpdate);
   const [modo, alterarModo] = useModo();
   const filaActions = useFilaActions();
 
@@ -109,6 +114,7 @@ export default function Home() {
               modo={modo}
               tocando={globalState.tocando}
               config={globalState.config}
+              livePitchesRef={livePitchesRef}
               onFinish={() => filaActions.finish()}
             />
           )}
@@ -181,6 +187,7 @@ export default function Home() {
           onOrdemTipoChange={biblioteca.setOrdemTipo}
           onToggleDirecao={biblioteca.toggleOrdemDirecao}
           filaActions={filaActions}
+          onRefresh={biblioteca.carregar}
         />
 
         {/* Desktop: resultados online */}
@@ -190,14 +197,14 @@ export default function Home() {
 
         {/* Mobile: Histórico */}
         <div className="block md:hidden">
-          <Historico historico={globalState.historico} />
+          <Historico historico={globalState.historico} onClear={filaActions.clearHistory} />
         </div>
       </div>
 
       {/* Sidebar Desktop */}
       <div className="hidden md:flex w-full md:w-[420px] lg:w-[450px] flex-col gap-6 lg:sticky lg:top-8 h-fit max-h-[90vh] overflow-y-auto custom-scrollbar pr-2">
         <FilaMusicas fila={globalState.fila} filaActions={filaActions} />
-        <Historico historico={globalState.historico} />
+        <Historico historico={globalState.historico} onClear={filaActions.clearHistory} />
       </div>
 
       {/* Modal de Letra Manual */}

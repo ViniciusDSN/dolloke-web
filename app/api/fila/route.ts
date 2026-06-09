@@ -113,6 +113,10 @@ export async function POST(request: Request) {
       }
       break;
 
+    case 'CLEAR_HISTORY':
+      state.historico = [];
+      break;
+
     case 'SYNC_TIME':
       if (state.tocando) {
         state.tocando.syncTime = body.time;

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import { PATHS } from '../_shared/config';
+import { liveEmitter } from '../_shared/liveState';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,12 +35,25 @@ export async function GET(req: Request) {
 
       sendState();
 
+      // Monitoramento do arquivo de estado
       fs.watchFile(PATHS.STATE_FILE, { interval: 300 }, () => { sendState(); });
       const fallbackInterval = setInterval(sendState, 2000);
+
+      // Ouvir atualizações de pitch em tempo real (em memória)
+      const handlePitchUpdate = (data: { playerId: string; pitch: number }) => {
+        try {
+          controller.enqueue(
+            new TextEncoder().encode(`event: pitch-update\ndata: ${JSON.stringify(data)}\n\n`)
+          );
+        } catch { /* Stream fechado/erro — ignora */ }
+      };
+
+      liveEmitter.on('pitch-update', handlePitchUpdate);
 
       req.signal.addEventListener('abort', () => {
         fs.unwatchFile(PATHS.STATE_FILE);
         clearInterval(fallbackInterval);
+        liveEmitter.off('pitch-update', handlePitchUpdate);
       });
     },
   });

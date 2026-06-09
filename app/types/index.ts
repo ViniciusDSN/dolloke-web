@@ -40,6 +40,7 @@ export interface Jogador {
   foto: string | null;
   deviceId?: string;
   score: number;
+  color?: string;
 }
 
 /** Jogador mobile (antes de ter score) */
@@ -153,3 +154,18 @@ export interface MicEffectNodes {
   reverbNode: ConvolverNode;
   reverbWet: GainNode;
 }
+
+/** Afinação em tempo real de um cantor no visualizador */
+export interface SingerPitch {
+  playerId: string;
+  pitch: number;
+  color: string;
+  name: string;
+}
+
+/** Pacote de atualização de pitch transmitido via SSE */
+export interface LivePitchUpdate {
+  playerId: string;
+  pitch: number;
+}
+

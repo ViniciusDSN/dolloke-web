@@ -85,3 +85,50 @@ export async function GET() {
     return NextResponse.json([]);
   }
 }
+
+export async function POST(request: Request) {
+  try {
+    const { action, id, titulo } = await request.json();
+
+    if (!id) {
+      return NextResponse.json({ error: 'ID da música é obrigatório' }, { status: 400 });
+    }
+
+    const folderPath = path.join(PATHS.BIBLIOTECA, id);
+
+    if (!fs.existsSync(folderPath)) {
+      return NextResponse.json({ error: 'Música não encontrada' }, { status: 404 });
+    }
+
+    if (action === 'DELETE') {
+      fs.rmSync(folderPath, { recursive: true, force: true });
+      return NextResponse.json({ success: true, message: 'Música deletada com sucesso' });
+    }
+
+    if (action === 'EDIT') {
+      if (!titulo) {
+        return NextResponse.json({ error: 'Título é obrigatório para edição' }, { status: 400 });
+      }
+
+      const infoPath = path.join(folderPath, 'info.json');
+      let info: any = {};
+
+      if (fs.existsSync(infoPath)) {
+        try {
+          info = JSON.parse(fs.readFileSync(infoPath, 'utf-8'));
+        } catch { /* ignora erro de parse */ }
+      }
+
+      info.titulo = titulo;
+      info.id = id;
+
+      fs.writeFileSync(infoPath, JSON.stringify(info, null, 2), 'utf-8');
+      return NextResponse.json({ success: true, info });
+    }
+
+    return NextResponse.json({ error: 'Ação inválida' }, { status: 400 });
+  } catch (error: any) {
+    console.error('Erro na API de biblioteca:', error);
+    return NextResponse.json({ error: error.message || 'Erro interno' }, { status: 500 });
+  }
+}

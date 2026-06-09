@@ -9,6 +9,7 @@ import {
   SCORE_POPUP_DURATION_MS,
   MOBILE_TIMER_INTERVAL_MS,
 } from '../constants';
+import PitchVisualizer from './PitchVisualizer';
 
 // ==========================================
 // MICROFONE DO CELULAR — REFATORADO
@@ -50,6 +51,10 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
 
   const tocandoRef = useRef(tocando);
   useEffect(() => { tocandoRef.current = tocando; }, [tocando]);
+
+  // Refs de controle de pitch em tempo real no celular
+  const localPitchesRef = useRef<Record<string, number>>({});
+  const lastPostTimeRef = useRef<number>(0);
 
   // --- Sincronizar config da TV ---
   useEffect(() => {
@@ -146,6 +151,22 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
           analyser.getFloatTimeDomainData(dataArray);
           const pitch = autoCorrelate(dataArray, ctx.sampleRate);
           let hittingNow = false;
+
+          // Salva no ref local para o visualizador do celular renderizar
+          localPitchesRef.current[playerId] = pitch;
+
+          // Envia o pitch para a TV via POST com throttle (15Hz / ~66ms)
+          if (tocandoRef.current?.isPlaying !== false) {
+            const agora = Date.now();
+            if (agora - lastPostTimeRef.current >= 66) {
+              lastPostTimeRef.current = agora;
+              fetch('/api/live-pitch', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ playerId, pitch }),
+              }).catch(() => {});
+            }
+          }
 
           if (pitch !== -1 && tocandoRef.current && tocandoRef.current.isPlaying !== false) {
             const currentSongTime = currentSongTimeRef.current;
@@ -245,6 +266,20 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
           <h2 className="text-lg font-bold text-white text-center truncate w-full px-4">{tocando?.titulo}</h2>
         </div>
       </div>
+
+      {/* Visualizador de Afinação Compacto no Celular */}
+      {notasGabaritoRef.current && notasGabaritoRef.current.length > 0 && (
+        <div className="relative z-10 w-full my-2 shrink-0">
+          <PitchVisualizer
+            gabarito={notasGabaritoRef.current}
+            currentTime={currentSongTimeRef.current}
+            players={[{ id: playerId, nome: jogador?.nome || 'Você', score: localScore, color: '#ff6b00' }]}
+            livePitchesRef={localPitchesRef}
+            height={90} // Altura reduzida para telas mobile
+            isMobile={true}
+          />
+        </div>
+      )}
 
       {/* Avatar + Pontuação */}
       <div className="relative z-10 flex flex-col items-center gap-5 mt-4">

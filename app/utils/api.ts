@@ -36,6 +36,26 @@ export const api = {
       const res = await fetch('/api/biblioteca');
       return res.json();
     },
+
+    /** Renomeia uma música no info.json local */
+    edit: async (id: string, titulo: string): Promise<{ success: boolean; info?: any }> => {
+      const res = await fetch('/api/biblioteca', {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ action: 'EDIT', id, titulo }),
+      });
+      return res.json();
+    },
+
+    /** Exclui a pasta da música do disco local */
+    delete: async (id: string): Promise<{ success: boolean; message?: string }> => {
+      const res = await fetch('/api/biblioteca', {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ action: 'DELETE', id }),
+      });
+      return res.json();
+    },
   },
 
   search: {

@@ -19,6 +19,7 @@ import {
   COMBO_RESET_DELAY_MS,
 } from '../constants';
 import { api } from '../utils/api';
+import PitchVisualizer from './PitchVisualizer';
 
 // ==========================================
 // KARAOKE PLAYER — REFATORADO
@@ -34,6 +35,7 @@ interface KaraokePlayerProps {
   modo: string;
   tocando: FilaItem;
   config?: AppConfig;
+  livePitchesRef: React.RefObject<Record<string, number>>;
 }
 
 export default function KaraokePlayer({
@@ -46,6 +48,7 @@ export default function KaraokePlayer({
   modo = 'pc',
   tocando,
   config,
+  livePitchesRef,
 }: KaraokePlayerProps) {
   const [lyrics, setLyrics] = useState<LrcLine[]>([]);
   const [currentLineIndex, setCurrentLineIndex] = useState(-1);
@@ -84,6 +87,22 @@ export default function KaraokePlayer({
   const micEffectsRef = useRef<Map<string, MicEffectNodes>>(new Map());
 
   const isTV = modo === 'tv';
+
+  // Cores persistentes para os cantores (deve bater com o visualizador)
+  const PALETA_CORES = [
+    '#ff6b00', // Laranja Elétrico
+    '#ff007f', // Magenta Neon
+    '#39ff14', // Verde Limão
+    '#00f0ff', // Ciano Glacial
+    '#ffb800', // Amarelo Ouro
+    '#b026ff', // Roxo Neon
+  ];
+
+  const getPlayerColor = (playerId: string, index: number) => {
+    const player = jogadores.find(p => p.id === playerId);
+    if (player?.color) return player.color;
+    return PALETA_CORES[index % PALETA_CORES.length];
+  };
 
   // --- Carregar letra e gabarito ---
   useEffect(() => {
@@ -197,6 +216,12 @@ export default function KaraokePlayer({
           const dataArray = new Float32Array(analyser.frequencyBinCount);
           analyser.getFloatTimeDomainData(dataArray);
           const pitch = autoCorrelate(dataArray, ctx.sampleRate);
+          
+          // Registra o pitch no ref compartilhado para o visualizador (ou -1 se silencioso)
+          if (livePitchesRef && livePitchesRef.current) {
+            livePitchesRef.current[playerId] = pitch;
+          }
+
           if (pitch === -1) return;
 
           const expectedIndex = notasGabaritoRef.current.findIndex(n => Math.abs(n.t - currTime) < 0.1);
@@ -439,23 +464,46 @@ export default function KaraokePlayer({
             )}
           </div>
 
-          {jogadoresRef.current.map(j => (
-            <div key={j.id} className="bg-zinc-900/90 border border-zinc-800 p-3 md:p-4 rounded-2xl md:rounded-3xl flex items-center gap-3 md:gap-4 transition-all relative overflow-hidden">
-              <div className="w-10 h-10 md:w-14 md:h-14 rounded-full overflow-hidden border-2 border-emerald-500 bg-zinc-800 shrink-0">
-                {j.foto ? <img src={j.foto} className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-lg md:text-xl">👤</div>}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="font-black text-xs md:text-sm truncate text-white">{j.nome}</p>
-                <div className="flex items-baseline gap-1 mt-1">
-                  <p className="text-emerald-400 font-mono text-xl md:text-2xl font-black leading-none score-counter">{visualScores[j.id] || 0}</p>
-                  <p className="text-zinc-500 font-bold text-[10px] md:text-xs">/ {maxScore}</p>
+          {jogadoresRef.current.map((j, idx) => {
+            const playerColor = getPlayerColor(j.id, idx);
+            const scorePct = maxScore > 0 ? ((visualScores[j.id] || 0) / maxScore) * 100 : 0;
+
+            return (
+              <div key={j.id} className="bg-zinc-900/90 border border-zinc-800 p-3 md:p-4 rounded-2xl md:rounded-3xl flex flex-col gap-2 transition-all relative overflow-hidden">
+                <div className="flex items-center gap-3 md:gap-4">
+                  <div 
+                    className="w-10 h-10 md:w-14 md:h-14 rounded-full overflow-hidden border-2 bg-zinc-800 shrink-0"
+                    style={{ borderColor: playerColor }}
+                  >
+                    {j.foto ? <img src={j.foto} className="w-full h-full object-cover" /> : <div className="w-full h-full flex items-center justify-center text-lg md:text-xl">👤</div>}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-black text-xs md:text-sm truncate text-white">{j.nome}</p>
+                    <div className="flex items-baseline gap-1 mt-1">
+                      <p className="font-mono text-xl md:text-2xl font-black leading-none score-counter" style={{ color: playerColor }}>
+                        {visualScores[j.id] || 0}
+                      </p>
+                      <p className="text-zinc-500 font-bold text-[10px] md:text-xs">/ {maxScore}</p>
+                    </div>
+                  </div>
                 </div>
+
+                {/* Barrinha de pontuação individual por pessoa */}
+                <div className="w-full bg-zinc-950 h-1.5 rounded-full overflow-hidden">
+                  <div 
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{ width: `${scorePct}%`, backgroundColor: playerColor }}
+                  />
+                </div>
+
+                {comboCounters[j.id] && (
+                  <span key={comboCounters[j.id].key} className="absolute right-3 top-1 font-black text-base md:text-lg score-pop" style={{ color: playerColor }}>
+                    +{comboCounters[j.id].count}
+                  </span>
+                )}
               </div>
-              {comboCounters[j.id] && (
-                <span key={comboCounters[j.id].key} className="absolute right-3 top-1 text-emerald-400 font-black text-base md:text-lg score-pop">+{comboCounters[j.id].count}</span>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Área da letra */}
@@ -465,6 +513,53 @@ export default function KaraokePlayer({
               <img src={thumbnailUrl} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(80px) brightness(0.15) saturate(1.8)', transform: 'scale(1.5)' }} />
             </div>
           )}
+
+          {/* Barra de Pontuação Comparativa e Visualizador de Pitch */}
+          <div className="relative z-10 w-full px-2 md:px-4 pt-2 md:pt-4 shrink-0 flex flex-col gap-3">
+            {jogadores.length > 0 && (
+              <div className="w-full bg-zinc-900/60 border border-zinc-800 p-2.5 rounded-2xl backdrop-blur-md flex flex-col gap-1.5 shadow-inner">
+                <div className="flex justify-between items-center text-[9px] font-black text-zinc-500 uppercase tracking-widest px-1">
+                  <span>Placar Geral</span>
+                  <span>Disputa de Vozes</span>
+                </div>
+                <div className="w-full h-3 bg-zinc-950 rounded-full overflow-hidden flex shadow-inner">
+                  {(() => {
+                    const totalScore = jogadores.reduce((sum, j) => sum + (visualScores[j.id] || 0), 0);
+                    if (totalScore === 0) {
+                      return <div className="w-full h-full bg-zinc-800/40 rounded-full animate-pulse" />;
+                    }
+                    return jogadores.map((j, idx) => {
+                      const score = visualScores[j.id] || 0;
+                      if (score === 0) return null;
+                      const pct = (score / totalScore) * 100;
+                      return (
+                        <div 
+                          key={j.id} 
+                          className="h-full transition-all duration-500 first:rounded-l-full last:rounded-r-full"
+                          style={{ 
+                            width: `${pct}%`, 
+                            backgroundColor: getPlayerColor(j.id, idx),
+                            boxShadow: `inset 0 0 10px rgba(0,0,0,0.3)`
+                          }}
+                          title={`${j.nome}: ${score} pts`}
+                        />
+                      );
+                    });
+                  })()}
+                </div>
+              </div>
+            )}
+
+            {notasGabaritoRef.current && notasGabaritoRef.current.length > 0 && (
+              <PitchVisualizer
+                gabarito={notasGabaritoRef.current}
+                currentTime={currentTime}
+                players={jogadores}
+                livePitchesRef={livePitchesRef}
+                height={isTV ? 180 : 130}
+              />
+            )}
+          </div>
 
           <div className="flex-1 relative z-10 flex flex-col items-center justify-center overflow-hidden" style={{ WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)', maskImage: 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)' }}>
             {lyrics.length > 0 && lyrics[0].isPlain ? (

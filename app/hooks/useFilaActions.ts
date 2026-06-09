@@ -68,6 +68,10 @@ export function useFilaActions() {
     return send({ action: 'TOGGLE_PLAY' });
   }, [send]);
 
+  const clearHistory = useCallback(() => {
+    return send({ action: 'CLEAR_HISTORY' });
+  }, [send]);
+
   return {
     send,
     addToQueue,
@@ -83,6 +87,7 @@ export function useFilaActions() {
     setConfig,
     syncTime,
     togglePlay,
+    clearHistory,
   };
 }
 

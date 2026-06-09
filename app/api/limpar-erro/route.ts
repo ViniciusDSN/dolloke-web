@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import fs from 'fs';
-import path from 'path';
+import { PATHS } from '../_shared/config';
 
 export async function POST(request: Request) {
   try {
@@ -11,16 +11,14 @@ export async function POST(request: Request) {
     }
 
     const nomePastaSeguro = titulo.replace(/[^a-zA-Z0-9]/g, '_');
-    const baseDir = String.raw`C:\Users\drdro\OneDrive\Documentos\UVR`;
-    const songDir = path.join(baseDir, 'biblioteca', nomePastaSeguro);
-    const erroPath = path.join(songDir, 'erro.json');
+    const erroPath = PATHS.erroJson(nomePastaSeguro);
 
     if (fs.existsSync(erroPath)) {
       fs.unlinkSync(erroPath);
     }
 
     return NextResponse.json({ success: true });
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: 'Erro ao limpar' }, { status: 500 });
   }
 }

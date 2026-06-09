@@ -1,41 +1,32 @@
 import { NextResponse } from 'next/server';
 import fs from 'fs';
+import { PATHS } from '../_shared/config';
+import { DEFAULT_CONFIG } from '../../constants';
 
 export const dynamic = 'force-dynamic';
 
-const stateFile = String.raw`C:\Users\drdro\OneDrive\Documentos\UVR\estado_fila.json`;
-
 function getState() {
-  const defaultConfig = { 
-    hostType: 'pc',  // PC é o modo principal agora
-    volumeGeral: 1.0, 
-    instVolume: 1.0, 
-    vocVolume: 0.5, 
-    vocalsEnabled: false,
-    micEffectsEnabled: true
-  };
-
-  if (!fs.existsSync(stateFile)) {
-    return { fila: [], historico: [], tocando: null, jogadores: [], config: defaultConfig };
+  if (!fs.existsSync(PATHS.STATE_FILE)) {
+    return { fila: [], historico: [], tocando: null, jogadores: [], config: { ...DEFAULT_CONFIG } };
   }
-  
+
   try {
-    const data = fs.readFileSync(stateFile, 'utf-8');
+    const data = fs.readFileSync(PATHS.STATE_FILE, 'utf-8');
     const parsed = JSON.parse(data);
     return {
       fila: parsed.fila || [],
       historico: parsed.historico || [],
       tocando: parsed.tocando || null,
       jogadores: parsed.jogadores || [],
-      config: { ...defaultConfig, ...(parsed.config || {}) }
+      config: { ...DEFAULT_CONFIG, ...(parsed.config || {}) },
     };
   } catch {
-    return { fila: [], historico: [], tocando: null, jogadores: [], config: defaultConfig };
+    return { fila: [], historico: [], tocando: null, jogadores: [], config: { ...DEFAULT_CONFIG } };
   }
 }
 
-function saveState(state: any) {
-  fs.writeFileSync(stateFile, JSON.stringify(state, null, 2), 'utf-8');
+function saveState(state: ReturnType<typeof getState>) {
+  fs.writeFileSync(PATHS.STATE_FILE, JSON.stringify(state, null, 2), 'utf-8');
 }
 
 export async function GET() {
@@ -50,11 +41,11 @@ export async function POST(request: Request) {
     case 'ADD':
       state.fila.push(body.item);
       break;
-      
+
     case 'REMOVE':
       state.fila = state.fila.filter((i: any) => i.id !== body.id);
       break;
-      
+
     case 'SET_HOST_TYPE':
       state.config.hostType = body.type;
       break;
@@ -81,15 +72,13 @@ export async function POST(request: Request) {
     case 'PLAY': {
       const idx = state.fila.findIndex((i: any) => i.id === body.id);
       if (idx !== -1) {
-        const isPcMode = state.config.hostType === 'pc';
         state.tocando = {
           ...state.fila[idx],
-          fase: 'lobby',  // MUDANÇA: Sempre abre lobby, tanto PC quanto TV
+          fase: 'lobby',
           syncTime: 0,
           syncTimestamp: Date.now(),
-          isPlaying: false  // Começa pausado até o lobby iniciar
+          isPlaying: false,
         };
-        // MUDANÇA: Não cria jogador automático — o lobby cuida de registrar jogadores
         state.jogadores = [];
         state.fila.splice(idx, 1);
       }
@@ -117,7 +106,7 @@ export async function POST(request: Request) {
       if (state.tocando) {
         state.historico.unshift({
           ...state.tocando,
-          leaderboard: [...state.jogadores].sort((a, b) => b.score - a.score)
+          leaderboard: [...state.jogadores].sort((a: any, b: any) => b.score - a.score),
         });
         state.tocando = null;
         state.jogadores = [];
@@ -160,7 +149,7 @@ export async function POST(request: Request) {
       break;
     }
   }
-  
+
   saveState(state);
   return NextResponse.json(state);
 }

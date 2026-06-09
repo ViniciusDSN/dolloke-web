@@ -1,0 +1,126 @@
+"use client";
+import React from 'react';
+import type { YtResult, LrcResult } from '../types';
+import { formatTime } from '../utils/audio';
+
+interface SearchResultsProps {
+  searchDone: boolean;
+  ytResults: YtResult[];
+  lrcResults: LrcResult[];
+  selectedYt: YtResult | null;
+  selectedLrc: LrcResult | null;
+  onSelectYt: (yt: YtResult) => void;
+  onSelectLrc: (lrc: LrcResult) => void;
+  onShowManualModal: () => void;
+  onProcessNoLyrics: () => void;
+  onProcess: () => void;
+}
+
+export default function SearchResults({
+  searchDone,
+  ytResults,
+  lrcResults,
+  selectedYt,
+  selectedLrc,
+  onSelectYt,
+  onSelectLrc,
+  onShowManualModal,
+  onProcessNoLyrics,
+  onProcess,
+}: SearchResultsProps) {
+  if (!searchDone || ytResults.length === 0) return null;
+
+  return (
+    <section className="bg-[#121214] p-5 md:p-8 rounded-4xl md:rounded-[2.5rem] border border-zinc-800 mt-4 fade-scale shadow-2xl">
+      <h2 className="text-xl md:text-2xl font-black mb-6 md:mb-8 text-white">Resultados Online</h2>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">
+        {/* Coluna: Áudio */}
+        <div>
+          <h3 className="text-[10px] md:text-xs font-black text-zinc-500 mb-3 md:mb-4 uppercase tracking-widest">
+            1. Selecione o Áudio
+          </h3>
+          <div className="flex flex-col gap-2.5 md:gap-3 max-h-[350px] md:max-h-[400px] overflow-y-auto custom-scrollbar pr-2">
+            {ytResults.map(yt => (
+              <div
+                key={yt.id}
+                onClick={() => onSelectYt(yt)}
+                className={`flex gap-3 md:gap-4 p-2.5 md:p-3 rounded-xl md:rounded-2xl cursor-pointer transition-all border ${
+                  selectedYt?.id === yt.id
+                    ? 'bg-emerald-500/10 border-emerald-500'
+                    : 'bg-zinc-900 border-transparent hover:border-zinc-700'
+                }`}
+              >
+                <img src={yt.thumbnail} className="w-16 h-11 md:w-20 md:h-14 object-cover rounded-lg md:rounded-xl shrink-0" />
+                <div className="flex-1 min-w-0 flex flex-col justify-center">
+                  <p className="text-xs md:text-sm font-bold line-clamp-1 text-zinc-200">{yt.title}</p>
+                  <p className="text-[9px] md:text-[10px] text-zinc-500 mt-1 truncate">
+                    {yt.author} • <span className="font-mono text-zinc-400">{yt.durationText}</span>
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Coluna: Letra */}
+        <div>
+          <h3 className="text-[10px] md:text-xs font-black text-zinc-500 mb-3 md:mb-4 uppercase tracking-widest">
+            2. Selecione a Letra
+          </h3>
+          <div className="flex flex-col gap-2.5 md:gap-3 max-h-[350px] md:max-h-[400px] overflow-y-auto custom-scrollbar pr-2">
+            {lrcResults.map(lrc => (
+              <div
+                key={lrc.id}
+                onClick={() => onSelectLrc(lrc)}
+                className={`p-4 md:p-5 rounded-xl md:rounded-2xl cursor-pointer transition-all border ${
+                  selectedLrc?.id === lrc.id
+                    ? 'bg-emerald-500/10 border-emerald-500'
+                    : 'bg-zinc-900 border-transparent hover:border-zinc-700'
+                }`}
+              >
+                <div className="flex justify-between items-start">
+                  <p className="text-xs md:text-sm font-bold truncate flex-1 text-zinc-200">{lrc.trackName}</p>
+                  {lrc.syncedLyrics && (
+                    <span className="text-[8px] md:text-[9px] font-black bg-emerald-500 text-black px-2 py-0.5 md:py-1 rounded-md ml-2">
+                      SYNC
+                    </span>
+                  )}
+                </div>
+                <p className="text-[10px] md:text-[11px] text-zinc-500 mt-1.5 md:mt-2 truncate">
+                  {lrc.artistName} • {formatTime(lrc.duration)}
+                </p>
+              </div>
+            ))}
+
+            {selectedYt && (
+              <div className="mt-3 md:mt-4 flex flex-col gap-2.5 md:gap-3 pt-3 md:pt-4 border-t border-zinc-800">
+                <button
+                  onClick={onShowManualModal}
+                  className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 py-3 md:py-4 rounded-xl text-xs md:text-sm font-bold transition-colors cursor-pointer"
+                >
+                  ✍️ Adicionar letra manualmente
+                </button>
+                <button
+                  onClick={onProcessNoLyrics}
+                  className="bg-zinc-900 hover:bg-zinc-800 text-zinc-500 py-3 md:py-4 rounded-xl text-xs md:text-sm font-bold transition-colors cursor-pointer"
+                >
+                  🔇 Continuar sem letra
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {selectedYt && selectedLrc && (
+        <button
+          onClick={onProcess}
+          className="w-full mt-6 md:mt-8 bg-white text-black py-4 md:py-5 rounded-xl md:rounded-2xl font-black text-base md:text-xl hover:scale-[1.02] active:scale-95 transition-all shadow-xl cursor-pointer"
+        >
+          ↓ Baixar e Adicionar à Fila
+        </button>
+      )}
+    </section>
+  );
+}

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { exec } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { PATHS } from '../_shared/config';
 
 export async function POST(request: Request) {
   try {
@@ -12,8 +13,7 @@ export async function POST(request: Request) {
     }
 
     const nomePastaSeguro = titulo.replace(/[^a-zA-Z0-9]/g, '_');
-    const baseDir = String.raw`C:\Users\drdro\OneDrive\Documentos\UVR`;
-    const songDir = path.join(baseDir, 'biblioteca', nomePastaSeguro);
+    const songDir = PATHS.songDir(nomePastaSeguro);
 
     if (!fs.existsSync(songDir)) fs.mkdirSync(songDir, { recursive: true });
 
@@ -21,39 +21,32 @@ export async function POST(request: Request) {
       fs.writeFileSync(path.join(songDir, 'letra.lrc'), lyrics, 'utf-8');
     }
 
-    // Limpa erro anterior se existir (para permitir retry)
-    const erroPath = path.join(songDir, 'erro.json');
+    // Limpa erro anterior (para permitir retry)
+    const erroPath = PATHS.erroJson(nomePastaSeguro);
     if (fs.existsSync(erroPath)) fs.unlinkSync(erroPath);
 
-    const pythonScriptPath = path.join(baseDir, 'main.py');
-    const pythonExe = path.join(baseDir, '.venv', 'Scripts', 'python.exe'); 
-    const venvScriptsDir = path.join(baseDir, '.venv', 'Scripts');
-    
-    // Log POR MÚSICA (dentro da pasta da música) em vez de um log global que é sobrescrito
     const logPath = path.join(songDir, 'python_debug.txt');
 
     // Escapa a URL com ^ para o cmd.exe não interpretar & como operador
     const urlSegura = ytUrl.replace(/&/g, '^&');
-    const comando = `set "PATH=${venvScriptsDir};%PATH%" && "${pythonExe}" "${pythonScriptPath}" "${urlSegura}" "${songDir}" > "${logPath}" 2>&1`;
+    const comando = `set "PATH=${PATHS.VENV_SCRIPTS};%PATH%" && "${PATHS.PYTHON_EXE}" "${PATHS.PYTHON_SCRIPT}" "${urlSegura}" "${songDir}" > "${logPath}" 2>&1`;
 
-    // Roda em segundo plano
     exec(comando, { shell: 'cmd.exe' }, (error) => {
       if (error) {
         console.error(`Falha no Python para "${titulo}". Código: ${error.code}. Veja: ${logPath}`);
-        // Grava erro.json do lado do Node.js caso o Python nem tenha executado
         try {
           if (!fs.existsSync(erroPath)) {
             fs.writeFileSync(erroPath, JSON.stringify({
               erro: `O processo Python falhou antes de iniciar (código ${error.code}). Verifique se o Python e o venv estão configurados corretamente.`,
-              timestamp: new Date().toISOString()
+              timestamp: new Date().toISOString(),
             }), 'utf-8');
           }
-        } catch {}
+        } catch { /* silêncio */ }
       }
     });
 
     return NextResponse.json({ success: true, folder: nomePastaSeguro });
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: 'Erro no servidor' }, { status: 500 });
   }
-}
+}

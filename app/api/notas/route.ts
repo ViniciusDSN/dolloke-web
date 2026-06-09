@@ -1,16 +1,14 @@
 import { NextResponse } from 'next/server';
 import fs from 'fs';
-import path from 'path';
+import { PATHS } from '../_shared/config';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const folder = searchParams.get('folder');
-  
+
   if (!folder) return NextResponse.json([]);
 
-  // Ajuste este caminho se a sua pasta for diferente
-  const baseDir = String.raw`C:\Users\drdro\OneDrive\Documentos\UVR`;
-  const jsonPath = path.join(baseDir, 'biblioteca', folder, 'notas.json');
+  const jsonPath = PATHS.notasJson(folder);
 
   if (fs.existsSync(jsonPath)) {
     try {
@@ -20,6 +18,6 @@ export async function GET(request: Request) {
       return NextResponse.json([]);
     }
   }
-  
+
   return NextResponse.json([]);
 }

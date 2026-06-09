@@ -11,7 +11,8 @@ function getState() {
     volumeGeral: 1.0, 
     instVolume: 1.0, 
     vocVolume: 0.5, 
-    vocalsEnabled: false 
+    vocalsEnabled: false,
+    micEffectsEnabled: true
   };
 
   if (!fs.existsSync(stateFile)) {
@@ -67,6 +68,7 @@ export async function POST(request: Request) {
       if (body.instVolume !== undefined) state.config.instVolume = body.instVolume;
       if (body.vocVolume !== undefined) state.config.vocVolume = body.vocVolume;
       if (body.vocalsEnabled !== undefined) state.config.vocalsEnabled = body.vocalsEnabled;
+      if (body.micEffectsEnabled !== undefined) state.config.micEffectsEnabled = body.micEffectsEnabled;
       break;
 
     case 'TOGGLE_PLAY':

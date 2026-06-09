@@ -2,13 +2,88 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { autoCorrelate, checkPitchMatch, parseLRC, formatTime } from '../utils/audio';
 
+// --- FUNÇÕES AUXILIARES PARA PROCESSAMENTO DE MICROFONE NATIVO ---
+
+// Cria uma resposta ao impulso algorítmica para o Reverb (ConvolverNode)
+function createReverbImpulseResponse(audioContext: AudioContext, duration: number, decay: number) {
+  const sampleRate = audioContext.sampleRate;
+  const length = sampleRate * duration;
+  const impulse = audioContext.createBuffer(2, length, sampleRate);
+  const left = impulse.getChannelData(0);
+  const right = impulse.getChannelData(1);
+
+  for (let i = 0; i < length; i++) {
+    const pct = i / length;
+    const decayEnvelope = Math.pow(1 - pct, decay);
+    left[i] = (Math.random() * 2 - 1) * decayEnvelope;
+    right[i] = (Math.random() * 2 - 1) * decayEnvelope;
+  }
+  return impulse;
+}
+
+interface VoiceConfig {
+  eqHighCut: number;
+  eqBassBoost: number;
+  delayTime: number;
+  delayFeedback: number;
+  reverbDecay: number;
+  reverbWet: number;
+}
+
+// Analisa a música pelo gabarito de notas e sugere as melhores configurações de áudio
+function analisarEstiloVoz(notas: { t: number; f: number }[]): VoiceConfig {
+  const defaultCfg: VoiceConfig = {
+    eqHighCut: 8000,
+    eqBassBoost: 2.0,
+    delayTime: 0.18,
+    delayFeedback: 0.15,
+    reverbDecay: 1.8,
+    reverbWet: 0.20,
+  };
+
+  if (!notas || notas.length === 0) return defaultCfg;
+
+  const freqMassa = notas.map(n => n.f);
+  const freqMedia = freqMassa.reduce((a, b) => a + b, 0) / freqMassa.length;
+
+  const duracao = notas[notas.length - 1].t - notas[0].t;
+  const densidade = duracao > 0 ? notas.length / duracao : 1;
+
+  const isVozAguda = freqMedia > 260; // Dó central (C4) é aprox. 261.6Hz
+  const isRapida = densidade > 4.5;
+
+  const config = { ...defaultCfg };
+
+  if (isVozAguda) {
+    config.eqHighCut = 6500;
+    config.eqBassBoost = 5.0; // Encorpar bastante graves de voz aguda (+5dB)
+  } else {
+    config.eqHighCut = 8500;
+    config.eqBassBoost = 2.5; // Moderado graves para vozes masculinas (+2.5dB)
+  }
+
+  if (isRapida) {
+    config.delayTime = 0.12;
+    config.delayFeedback = 0.15;
+    config.reverbDecay = 1.2;
+    config.reverbWet = 0.25; // Reverb nítido para músicas rápidas
+  } else {
+    config.delayTime = 0.22;
+    config.delayFeedback = 0.28; // Mais repetições de eco em músicas lentas
+    config.reverbDecay = 2.2;
+    config.reverbWet = 0.45; // Reverb muito rico para baladas/lentas (45% mix)
+  }
+
+  return config;
+}
+
 // ==========================================
 // KARAOKE PLAYER — REESTRUTURADO
 // ==========================================
 
 const TOLERANCIA_DIFICULDADE = 2.5;
-const SCORE_SEND_INTERVAL = 3000; // Envio de pontos a cada 3s
-const VISUAL_UPDATE_INTERVAL = 500; // Atualização visual a cada 500ms
+const SCORE_SEND_INTERVAL = 3000;
+const VISUAL_UPDATE_INTERVAL = 500;
 
 export default function KaraokePlayer({ lrcText, instrumentalUrl, vocalsUrl, thumbnailUrl, onFinish, jogadores = [], modo = "pc", tocando, config }: any) {
   const [lyrics, setLyrics] = useState<{ time: number; text: string; isPlain?: boolean }[]>([]);
@@ -24,6 +99,7 @@ export default function KaraokePlayer({ lrcText, instrumentalUrl, vocalsUrl, thu
   const [vocalsEnabled, setVocalsEnabled] = useState(false);
   const [isDraggingVolume, setIsDraggingVolume] = useState(false);
   const [micVolume, setMicVolume] = useState(1.0);
+  const [micEffectsEnabled, setMicEffectsEnabled] = useState(true);
 
   const instRef = useRef<HTMLAudioElement>(null);
   const vocRef = useRef<HTMLAudioElement>(null);
@@ -47,6 +123,16 @@ export default function KaraokePlayer({ lrcText, instrumentalUrl, vocalsUrl, thu
   const gameLoopRef = useRef<number>(0);
   const pontosPendentesRef = useRef<Record<string, number>>({});
   const notasAlcancadasRef = useRef<Record<string, Set<number>>>({});
+  const micEffectsRef = useRef<Map<string, {
+    dryGain: GainNode;
+    eqBass: BiquadFilterNode;
+    eqTreble: BiquadFilterNode;
+    delayNode: DelayNode;
+    feedbackGain: GainNode;
+    delayWet: GainNode;
+    reverbNode: ConvolverNode;
+    reverbWet: GainNode;
+  }>>(new Map());
 
   const isTV = modo === 'tv';
 
@@ -135,16 +221,74 @@ export default function KaraokePlayer({ lrcText, instrumentalUrl, vocalsUrl, thu
 
         const source = ctx.createMediaStreamSource(stream);
 
-        // Retorno de áudio direto nas caixas de som (com ganho controlável)
-        const outputGain = ctx.createGain();
-        outputGain.gain.value = micVolume;
-        source.connect(outputGain);
-        outputGain.connect(ctx.destination);
-        micGainsRef.current.set(player.id, outputGain);
+        // Nó de ganho de entrada do microfone
+        const micGain = ctx.createGain();
+        micGain.gain.value = micVolume;
+        source.connect(micGain);
+        micGainsRef.current.set(player.id, micGain);
 
-        // Analisador para pontuação (não afeta latência)
+        // Caminho Dry (Som Limpo)
+        const dryGain = ctx.createGain();
+        dryGain.gain.value = 1.0;
+        micGain.connect(dryGain);
+        dryGain.connect(ctx.destination);
+
+        // Caminho de Efeitos: EQ Bass -> EQ Treble
+        const eqBass = ctx.createBiquadFilter();
+        eqBass.type = "lowshelf";
+        eqBass.frequency.value = 200; // Foco nos graves (200Hz)
+        eqBass.gain.value = 0;
+
+        const eqTreble = ctx.createBiquadFilter();
+        eqTreble.type = "highshelf";
+        eqTreble.frequency.value = 6000; // Foco nos agudos (6kHz)
+        eqTreble.gain.value = 0;
+
+        micGain.connect(eqBass);
+        eqBass.connect(eqTreble);
+
+        // Configuração do Delay (Eco de Palco)
+        const delayNode = ctx.createDelay();
+        delayNode.delayTime.value = 0.18;
+
+        const feedbackGain = ctx.createGain();
+        feedbackGain.gain.value = 0.15;
+
+        const delayWet = ctx.createGain();
+        delayWet.gain.value = 0; // Controlado pelo useEffect
+
+        eqTreble.connect(delayNode);
+        delayNode.connect(feedbackGain);
+        feedbackGain.connect(delayNode);
+        delayNode.connect(delayWet);
+        delayWet.connect(ctx.destination);
+
+        // Configuração do Reverb (Reverberação de Sala/Hall)
+        const reverbNode = ctx.createConvolver();
+        reverbNode.buffer = createReverbImpulseResponse(ctx, 1.8, 3.0); // Reverb de 1.8s de cauda
+
+        const reverbWet = ctx.createGain();
+        reverbWet.gain.value = 0; // Controlado pelo useEffect
+
+        eqTreble.connect(reverbNode);
+        reverbNode.connect(reverbWet);
+        reverbWet.connect(ctx.destination);
+
+        // Guardar referências dos nós para controle dinâmico suave
+        micEffectsRef.current.set(player.id, {
+          dryGain,
+          eqBass,
+          eqTreble,
+          delayNode,
+          feedbackGain,
+          delayWet,
+          reverbNode,
+          reverbWet
+        });
+
+        // Analisador para pontuação (sempre lê o sinal cru)
         const analyser = ctx.createAnalyser();
-        analyser.fftSize = 1024; // Menor = menor latência (era 2048)
+        analyser.fftSize = 1024;
         source.connect(analyser);
 
         analysersRef.current.set(player.id, analyser);
@@ -205,6 +349,7 @@ export default function KaraokePlayer({ lrcText, instrumentalUrl, vocalsUrl, thu
       gameLoopRef.current = 0;
       analysersRef.current.clear();
       micGainsRef.current.clear();
+      micEffectsRef.current.clear(); // Limpar referências de efeitos
       if (ctx.state !== 'closed') ctx.close();
       audioContextRef.current = null;
       streamsRef.current.forEach(s => s.getTracks().forEach(t => t.stop()));
@@ -253,6 +398,7 @@ export default function KaraokePlayer({ lrcText, instrumentalUrl, vocalsUrl, thu
       if (config.instVolume !== undefined && config.instVolume !== instVolume) setInstVolume(config.instVolume);
       if (config.vocVolume !== undefined && config.vocVolume !== vocVolume) setVocVolume(config.vocVolume);
       if (config.vocalsEnabled !== undefined && config.vocalsEnabled !== vocalsEnabled) setVocalsEnabled(config.vocalsEnabled);
+      if (config.micEffectsEnabled !== undefined && config.micEffectsEnabled !== micEffectsEnabled) setMicEffectsEnabled(config.micEffectsEnabled);
     }
   }, [config, isDraggingVolume]);
 
@@ -261,6 +407,48 @@ export default function KaraokePlayer({ lrcText, instrumentalUrl, vocalsUrl, thu
     if (instRef.current) instRef.current.volume = instVolume * masterVolume;
     if (vocRef.current) vocRef.current.volume = vocalsEnabled ? (vocVolume * masterVolume) : 0;
   }, [instVolume, vocVolume, masterVolume, vocalsEnabled]);
+
+  // Atualizar volume do ganho do microfone dinamicamente se mudar
+  useEffect(() => {
+    micGainsRef.current.forEach((gainNode) => {
+      if (audioContextRef.current) {
+        gainNode.gain.setTargetAtTime(micVolume, audioContextRef.current.currentTime, 0.05);
+      }
+    });
+  }, [micVolume]);
+
+  // Atualizar dinamicamente os parâmetros da cadeia de efeitos do microfone
+  useEffect(() => {
+    if (!audioContextRef.current) return;
+
+    // Analisar estilo de voz ideal para a música atual
+    const cfg = analisarEstiloVoz(notasGabaritoRef.current);
+
+    micEffectsRef.current.forEach((fx) => {
+      const now = audioContextRef.current!.currentTime;
+      if (micEffectsEnabled) {
+        // Ativar equalização corretiva
+        fx.eqBass.gain.setTargetAtTime(cfg.eqBassBoost, now, 0.05);
+        fx.eqTreble.gain.setTargetAtTime(-6.0, now, 0.05); // Corta agudos ásperos de forma mais agressiva (-6dB)
+
+        // Ativar e configurar delay/eco (mais evidente: 22% mix)
+        fx.delayNode.delayTime.setTargetAtTime(cfg.delayTime, now, 0.05);
+        fx.feedbackGain.gain.setTargetAtTime(cfg.delayFeedback, now, 0.05);
+        fx.delayWet.gain.setTargetAtTime(0.22, now, 0.05); 
+
+        // Ativar e configurar reverb (mais evidente)
+        fx.reverbWet.gain.setTargetAtTime(cfg.reverbWet, now, 0.05); 
+        fx.dryGain.gain.setTargetAtTime(0.70, now, 0.05); // Reduz sinal seco para destacar o espaço (70%)
+      } else {
+        // Bypass completo e suave (sem desconectar nós, evitando estalos)
+        fx.eqBass.gain.setTargetAtTime(0, now, 0.05);
+        fx.eqTreble.gain.setTargetAtTime(0, now, 0.05);
+        fx.delayWet.gain.setTargetAtTime(0, now, 0.05);
+        fx.reverbWet.gain.setTargetAtTime(0, now, 0.05);
+        fx.dryGain.gain.setTargetAtTime(1.0, now, 0.05); // Retorna canal seco para 100%
+      }
+    });
+  }, [micEffectsEnabled, maxScore]);
 
   const syncWithServer = useCallback((playingState: boolean, time: number) => {
     fetch('/api/fila', {
@@ -654,6 +842,27 @@ export default function KaraokePlayer({ lrcText, instrumentalUrl, vocalsUrl, thu
                   }}
                   className="w-full h-2 bg-zinc-800 rounded-lg cursor-pointer accent-amber-400"
                 />
+              </div>
+
+              {/* Efeitos de Voz */}
+              <div className={`flex-1 p-3 md:p-4 rounded-xl md:rounded-2xl border transition-all shadow-inner flex flex-col justify-center ${micEffectsEnabled ? 'bg-emerald-950/20 border-emerald-900/50' : 'bg-zinc-950 border-zinc-800'}`}>
+                <div className="flex justify-between items-center mb-2">
+                  <label className="flex items-center gap-2 md:gap-3 cursor-pointer group">
+                    <div className="relative flex items-center justify-center">
+                      <input
+                        type="checkbox" checked={micEffectsEnabled}
+                        onChange={(e) => { setMicEffectsEnabled(e.target.checked); updateVolumeRemotely('SET_CONFIG', 'micEffectsEnabled', e.target.checked); }}
+                        className="peer appearance-none w-4 h-4 md:w-5 md:h-5 border-2 border-zinc-700 rounded-md bg-zinc-900 checked:bg-emerald-500 checked:border-emerald-500 cursor-pointer transition-colors"
+                      />
+                      <svg className="absolute w-2.5 h-2.5 md:w-3 md:h-3 text-black opacity-0 peer-checked:opacity-100 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
+                    </div>
+                    <span className={`text-[9px] md:text-[10px] font-black uppercase tracking-widest transition-colors ${micEffectsEnabled ? 'text-emerald-400' : 'text-zinc-600 group-hover:text-zinc-400'}`}>✨ Efeitos de Voz</span>
+                  </label>
+                  <span className={`text-[9px] md:text-[10px] font-bold px-2 py-0.5 md:py-1 rounded-md transition-colors ${micEffectsEnabled ? 'text-emerald-200 bg-emerald-900/50' : 'text-zinc-600 bg-zinc-900'}`}>{micEffectsEnabled ? "Ligado" : "Desligado"}</span>
+                </div>
+                <div className="text-[8px] font-bold text-zinc-500 truncate select-none">
+                  {micEffectsEnabled ? "EQ, Reverb & Eco inteligentes ativos" : "Retorno seco sem processamento"}
+                </div>
               </div>
             </div>
           </div>

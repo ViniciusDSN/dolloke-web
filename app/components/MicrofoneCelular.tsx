@@ -54,6 +54,7 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
   const [volumeGeral, setVolumeGeral] = useState(1);
   const [vocVolume, setVocVolume] = useState(0.5);
   const [vocalsEnabled, setVocalsEnabled] = useState(false);
+  const [micEffectsEnabled, setMicEffectsEnabled] = useState(true);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -76,6 +77,7 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
       if (config.volumeGeral !== undefined) setVolumeGeral(config.volumeGeral);
       if (config.vocVolume !== undefined) setVocVolume(config.vocVolume);
       if (config.vocalsEnabled !== undefined) setVocalsEnabled(config.vocalsEnabled);
+      if (config.micEffectsEnabled !== undefined) setMicEffectsEnabled(config.micEffectsEnabled);
     }
   }, [config]);
 
@@ -366,6 +368,15 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
               🎤
             </button>
             <input type="range" min="0" max="1" step="0.05" disabled={!vocalsEnabled} value={vocVolume} onChange={e => changeVocVolume(parseFloat(e.target.value))} className={`flex-1 h-1.5 rounded-full cursor-pointer ${vocalsEnabled ? 'bg-zinc-800 accent-indigo-500' : 'bg-zinc-900 accent-zinc-800 opacity-50'}`} />
+          </div>
+
+          <div className="flex items-center gap-3 bg-zinc-950 p-2.5 rounded-xl border border-zinc-800">
+            <button onClick={() => sendConfig({ micEffectsEnabled: !micEffectsEnabled })} className={`p-2 rounded-lg transition-colors cursor-pointer ${micEffectsEnabled ? 'bg-emerald-500 text-white shadow-[0_0_10px_rgba(16,185,129,0.5)]' : 'bg-zinc-900 text-zinc-500'}`} title="Ligar/Desligar Efeitos">
+              ✨
+            </button>
+            <span className={`flex-1 text-xs font-bold pl-1 cursor-pointer transition-colors ${micEffectsEnabled ? 'text-emerald-400' : 'text-zinc-500'}`} onClick={() => sendConfig({ micEffectsEnabled: !micEffectsEnabled })}>
+              {micEffectsEnabled ? "Efeitos de Voz Ativos" : "Efeitos de Voz Desativados"}
+            </span>
           </div>
 
           <div className="flex items-center gap-3 bg-zinc-950 p-2.5 rounded-xl border border-zinc-800">

@@ -3,7 +3,7 @@
 // Usado por KaraokePlayer.tsx e MicrofoneCelular.tsx
 // ==========================================
 
-import type { NotaGabarito, VoiceConfig, LrcLine } from '../types';
+import type { NotaGabarito, VoiceConfig, LrcLine, MicEffectNodes } from '../types';
 
 /**
  * Converte frequência em Hz para nota MIDI (0-127).
@@ -21,6 +21,9 @@ export function noteFromPitch(frequency: number): number {
  * Otimizado: usa Float64Array pré-dimensionado para correlação
  * em vez de Array.fill(0) a cada frame.
  */
+// Buffer estático compartilhado para evitar GC overhead de alocação de array no loop de áudio
+let correlationScratchBuffer = new Float64Array(2048);
+
 export function autoCorrelate(buf: Float32Array, sampleRate: number): number {
   let SIZE = buf.length;
   let rms = 0;
@@ -44,8 +47,13 @@ export function autoCorrelate(buf: Float32Array, sampleRate: number): number {
   buf = buf.subarray(r1, r2);
   SIZE = buf.length;
 
-  // Usar Float64Array evita alocação de Array genérico + fill(0)
-  const c = new Float64Array(SIZE);
+  // Garante que o buffer de rascunho tem tamanho suficiente
+  if (correlationScratchBuffer.length < SIZE) {
+    correlationScratchBuffer = new Float64Array(SIZE * 2);
+  }
+  const c = correlationScratchBuffer.subarray(0, SIZE);
+  c.fill(0);
+
   for (let i = 0; i < SIZE; i++) {
     for (let j = 0; j < SIZE - i; j++) {
       c[i] += buf[j] * buf[j + i];
@@ -240,4 +248,89 @@ export function isInstrumentalBreak(
 
   const gap = nextNote.t - prevNote.t;
   return gap >= 4.0 && time >= prevNote.t + 1.5 && time <= nextNote.t - 1.0;
+}
+
+/**
+ * Cria a cadeia de processamento e nós de efeitos do microfone de forma unificada.
+ * Conecta micGain a dryGain e aos nós de efeitos (EQ, Delay, Reverb).
+ */
+export function createMicEffectsChain(
+  ctx: AudioContext,
+  micGain: GainNode,
+): MicEffectNodes {
+  const dryGain = ctx.createGain();
+  dryGain.gain.value = 1.0;
+  micGain.connect(dryGain);
+  dryGain.connect(ctx.destination);
+
+  const eqBass = ctx.createBiquadFilter();
+  eqBass.type = 'lowshelf';
+  eqBass.frequency.value = 200;
+  eqBass.gain.value = 0;
+  micGain.connect(eqBass);
+
+  const eqTreble = ctx.createBiquadFilter();
+  eqTreble.type = 'highshelf';
+  eqTreble.frequency.value = 6000;
+  eqTreble.gain.value = 0;
+  eqBass.connect(eqTreble);
+
+  const delayNode = ctx.createDelay();
+  delayNode.delayTime.value = 0.18;
+  const feedbackGain = ctx.createGain();
+  feedbackGain.gain.value = 0.15;
+  const delayWet = ctx.createGain();
+  delayWet.gain.value = 0;
+
+  eqTreble.connect(delayNode);
+  delayNode.connect(feedbackGain);
+  feedbackGain.connect(delayNode);
+  delayNode.connect(delayWet);
+  delayWet.connect(ctx.destination);
+
+  const reverbNode = ctx.createConvolver();
+  reverbNode.buffer = createReverbImpulseResponse(ctx, 1.8, 3.0);
+  const reverbWet = ctx.createGain();
+  reverbWet.gain.value = 0;
+
+  eqTreble.connect(reverbNode);
+  reverbNode.connect(reverbWet);
+  reverbWet.connect(ctx.destination);
+
+  return {
+    dryGain,
+    eqBass,
+    eqTreble,
+    delayNode,
+    feedbackGain,
+    delayWet,
+    reverbNode,
+    reverbWet,
+  };
+}
+
+/**
+ * Aplica as configurações de efeitos (EQ, Reverb e Delay) na cadeia de áudio do cantor.
+ */
+export function applyVoiceEffectsConfig(
+  fx: MicEffectNodes,
+  cfg: VoiceConfig,
+  enabled: boolean,
+  currentTime: number,
+) {
+  if (enabled) {
+    fx.eqBass.gain.setTargetAtTime(cfg.eqBassBoost, currentTime, 0.05);
+    fx.eqTreble.gain.setTargetAtTime(-6.0, currentTime, 0.05);
+    fx.delayNode.delayTime.setTargetAtTime(cfg.delayTime, currentTime, 0.05);
+    fx.feedbackGain.gain.setTargetAtTime(cfg.delayFeedback, currentTime, 0.05);
+    fx.delayWet.gain.setTargetAtTime(0.22, currentTime, 0.05);
+    fx.reverbWet.gain.setTargetAtTime(cfg.reverbWet, currentTime, 0.05);
+    fx.dryGain.gain.setTargetAtTime(0.70, currentTime, 0.05);
+  } else {
+    fx.eqBass.gain.setTargetAtTime(0, currentTime, 0.05);
+    fx.eqTreble.gain.setTargetAtTime(0, currentTime, 0.05);
+    fx.delayWet.gain.setTargetAtTime(0, currentTime, 0.05);
+    fx.reverbWet.gain.setTargetAtTime(0, currentTime, 0.05);
+    fx.dryGain.gain.setTargetAtTime(1.0, currentTime, 0.05);
+  }
 }

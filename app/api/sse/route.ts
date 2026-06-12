@@ -36,8 +36,12 @@ export async function GET(req: Request) {
       sendState();
 
       // Monitoramento do arquivo de estado
-      fs.watchFile(PATHS.STATE_FILE, { interval: 300 }, () => { sendState(); });
+      fs.watchFile(PATHS.STATE_FILE, { interval: 150 }, () => { sendState(); });
       const fallbackInterval = setInterval(sendState, 2000);
+
+      // Notificação instantânea via EventEmitter (disparado pelo POST da fila)
+      const handleStateChange = () => { sendState(); };
+      liveEmitter.on('state-change', handleStateChange);
 
       // Ouvir atualizações de pitch em tempo real (em memória)
       const handlePitchUpdate = (data: { playerId: string; pitch: number }) => {
@@ -53,6 +57,7 @@ export async function GET(req: Request) {
       req.signal.addEventListener('abort', () => {
         fs.unwatchFile(PATHS.STATE_FILE);
         clearInterval(fallbackInterval);
+        liveEmitter.off('state-change', handleStateChange);
         liveEmitter.off('pitch-update', handlePitchUpdate);
       });
     },

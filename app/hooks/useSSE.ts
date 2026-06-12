@@ -2,6 +2,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { GlobalState } from '../types';
 import { SSE_RECONNECT_DELAY_MS } from '../constants';
+import { api } from '../utils/api';
 
 /**
  * Hook para conexão SSE com auto-reconexão.
@@ -9,7 +10,7 @@ import { SSE_RECONNECT_DELAY_MS } from '../constants';
  */
 export function useSSE(
   onPitchUpdate?: (data: { playerId: string; pitch: number }) => void
-): GlobalState {
+): [GlobalState, boolean] {
   const [globalState, setGlobalState] = useState<GlobalState>({
     fila: [],
     historico: [],
@@ -17,6 +18,8 @@ export function useSSE(
     jogadores: [],
   });
 
+  const [sseConnected, setSseConnected] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const sseRef = useRef<EventSource | null>(null);
   const reconnectRef = useRef<NodeJS.Timeout | null>(null);
   const onPitchUpdateRef = useRef(onPitchUpdate);
@@ -32,9 +35,15 @@ export function useSSE(
     const sse = new EventSource('/api/sse');
     sseRef.current = sse;
 
+    sse.onopen = () => {
+      setSseConnected(true);
+    };
+
     sse.onmessage = (event) => {
       try {
         setGlobalState(JSON.parse(event.data));
+        setSseConnected(true);
+        setHasLoaded(true);
       } catch { /* JSON inválido — ignora */ }
     };
 
@@ -49,6 +58,7 @@ export function useSSE(
     sse.onerror = () => {
       sse.close();
       sseRef.current = null;
+      setSseConnected(false);
       if (reconnectRef.current) clearTimeout(reconnectRef.current);
       reconnectRef.current = setTimeout(connect, SSE_RECONNECT_DELAY_MS);
     };
@@ -62,6 +72,24 @@ export function useSSE(
     };
   }, [connect]);
 
-  return globalState;
-}
+  // Fallback de polling HTTP caso a conexão SSE falhe/seja bloqueada
+  useEffect(() => {
+    if (sseConnected) return;
 
+    const fetchState = async () => {
+      try {
+        const state = await api.fila.get();
+        setGlobalState(state);
+        setHasLoaded(true);
+      } catch (err) {
+        console.warn("Erro no fallback de polling da fila:", err);
+      }
+    };
+
+    fetchState();
+    const interval = setInterval(fetchState, 3000);
+    return () => clearInterval(interval);
+  }, [sseConnected]);
+
+  return [globalState, hasLoaded];
+}

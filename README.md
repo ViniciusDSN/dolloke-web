@@ -14,7 +14,8 @@ pnpm dev
 bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [https://localhost:3000](https://localhost:3000) with your browser to see the result.
+Note: The server runs on HTTPS and listens on all interfaces (0.0.0.0) so you can connect your mobile device as a microphone using the host machine's IP address (e.g. `https://<ip-do-computador>:3000`).
 
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 

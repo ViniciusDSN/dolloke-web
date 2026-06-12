@@ -18,6 +18,8 @@ export function usePlayerRegistration(
   const [audioDevices, setAudioDevices] = useState<AudioDevice[]>([]);
   const [selectedMic, setSelectedMic] = useState('');
   const [localPlayers, setLocalPlayers] = useState<MobilePlayer[]>([]);
+  const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
+  const [editingPlayerFoto, setEditingPlayerFoto] = useState<string | null>(null);
   const [mobilePlayer, setMobilePlayer] = useState<MobilePlayer | null>(() => {
     if (typeof window === 'undefined') return null;
     const saved = localStorage.getItem('mobilePlayer');
@@ -27,6 +29,9 @@ export function usePlayerRegistration(
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const abrirRegistro = useCallback(async () => {
+    setEditingPlayerId(null);
+    setEditingPlayerFoto(null);
+    setTempNome('');
     setShowReg(true);
     if (modo === 'pc') {
       try {
@@ -52,47 +57,77 @@ export function usePlayerRegistration(
     }
   }, []);
 
-  const capturarCanvas = useCallback(() => {
-    const canvas = document.createElement('canvas');
-    if (videoRef.current) {
-      canvas.width = videoRef.current.videoWidth;
-      canvas.height = videoRef.current.videoHeight;
-      canvas.getContext('2d')?.drawImage(videoRef.current, 0, 0);
-      const data = canvas.toDataURL('image/jpeg', 0.8);
-      (videoRef.current.srcObject as MediaStream)?.getTracks().forEach(t => t.stop());
-      registrarPlayer(data);
-    }
-  }, []);
-
   const registrarPlayer = useCallback((foto: string | null) => {
+    const fotoFinal = foto ?? editingPlayerFoto ?? null;
     const p: MobilePlayer = {
-      id: Date.now().toString(),
+      id: editingPlayerId || Date.now().toString(),
       nome: tempNome || 'Voz Misteriosa',
-      foto,
+      foto: fotoFinal,
       deviceId: modo === 'pc' ? selectedMic : undefined,
     };
 
     if (modo === 'pc') {
-      setLocalPlayers(prev => [...prev, p]);
-      if (globalState.tocando?.fase === 'lobby') {
-        filaActions.joinLobby(p);
+      if (editingPlayerId) {
+        setLocalPlayers(prev => prev.map(player => player.id === editingPlayerId ? p : player));
+        filaActions.send({ action: 'UPDATE_PLAYER', player: p });
+      } else {
+        setLocalPlayers(prev => [...prev, p]);
+        if (globalState.tocando?.fase === 'lobby') {
+          filaActions.joinLobby(p);
+        }
       }
     } else {
       setMobilePlayer(p);
       localStorage.setItem('mobilePlayer', JSON.stringify(p));
       if (globalState.tocando?.fase === 'lobby') {
-        filaActions.joinLobby(p);
+        if (editingPlayerId) {
+          filaActions.send({ action: 'UPDATE_PLAYER', player: p });
+        } else {
+          filaActions.joinLobby(p);
+        }
       }
     }
 
     setShowReg(false);
     setIsCapturing(false);
     setTempNome('');
-  }, [tempNome, modo, selectedMic, globalState.tocando?.fase, filaActions]);
+    setEditingPlayerFoto(null);
+    setEditingPlayerId(null);
+  }, [tempNome, modo, selectedMic, editingPlayerId, editingPlayerFoto, globalState.tocando?.fase, filaActions]);
+
+  const capturarCanvas = useCallback(() => {
+    const canvas = document.createElement('canvas');
+    if (videoRef.current) {
+      const video = videoRef.current;
+      const size = Math.min(video.videoWidth, video.videoHeight);
+      canvas.width = size;
+      canvas.height = size;
+      
+      const sx = (video.videoWidth - size) / 2;
+      const sy = (video.videoHeight - size) / 2;
+      
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(video, sx, sy, size, size, 0, 0, size, size);
+      }
+      
+      const data = canvas.toDataURL('image/jpeg', 0.8);
+      (video.srcObject as MediaStream)?.getTracks().forEach(t => t.stop());
+      registrarPlayer(data);
+    }
+  }, [registrarPlayer]);
 
   const cancelarCamera = useCallback(() => {
     setIsCapturing(false);
     (videoRef.current?.srcObject as MediaStream)?.getTracks().forEach(t => t.stop());
+  }, []);
+
+  const abrirEditarPerfil = useCallback((player: MobilePlayer | null) => {
+    if (!player) return;
+    setEditingPlayerId(player.id);
+    setEditingPlayerFoto(player.foto || null);
+    setTempNome(player.nome || '');
+    setShowReg(true);
   }, []);
 
   return {
@@ -106,8 +141,11 @@ export function usePlayerRegistration(
     setSelectedMic,
     localPlayers,
     mobilePlayer,
+    editingPlayerId,
+    editingPlayerFoto,
     videoRef,
     abrirRegistro,
+    abrirEditarPerfil,
     tirarFoto,
     capturarCanvas,
     registrarPlayer,

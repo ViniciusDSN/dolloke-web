@@ -135,7 +135,7 @@ export default function PitchVisualizer({
     // Configurações do Viewport
     const timeWindow = isMobile ? 5 : 8; // segundos exibidos na tela
     const pixelsPerSecond = canvas.width / timeWindow;
-    const pixelsPerSemitone = isMobile ? 4.5 : 6.0;
+      const pixelsPerSemitone = isMobile ? 4.5 : 5.2;
 
     // Achar cor estável para cada jogador com base no índice
     const getPlayerColor = (playerId: string, index: number) => {
@@ -172,7 +172,7 @@ export default function PitchVisualizer({
       }
 
       // Suaviza a transição da câmera vertical
-      centerMidiRef.current += (targetMidi - centerMidiRef.current) * 0.04;
+      centerMidiRef.current += (targetMidi - centerMidiRef.current) * 0.11;
       const centerMidi = centerMidiRef.current;
 
       // --- B. Desenhar Grade de Semitons (Fundo) ---
@@ -362,6 +362,8 @@ export default function PitchVisualizer({
         p.x += p.vx;
         p.y += p.vy;
         p.life -= 0.035; // diminui a vida a cada frame
+
+        if (p.life <= 0) return;
 
         ctx.fillStyle = p.color;
         ctx.globalAlpha = p.life;

@@ -56,6 +56,16 @@ export const api = {
       });
       return res.json();
     },
+
+    /** Atualiza o leaderboard de uma música */
+    updateLeaderboard: async (id: string, leaderboard: any[]): Promise<{ success: boolean; leaderboard?: any[] }> => {
+      const res = await fetch('/api/biblioteca', {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ action: 'UPDATE_LEADERBOARD', id, leaderboard }),
+      });
+      return res.json();
+    },
   },
 
   search: {

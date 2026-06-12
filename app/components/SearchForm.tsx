@@ -1,6 +1,8 @@
 "use client";
 import React from 'react';
 
+import { Search, Loader2 } from 'lucide-react';
+
 interface SearchFormProps {
   query: string;
   onQueryChange: (value: string) => void;
@@ -21,9 +23,19 @@ export default function SearchForm({ query, onQueryChange, onSubmit, isSearching
       <button
         type="submit"
         disabled={isSearching}
-        className="bg-white text-black px-6 md:px-10 py-4 md:py-5 rounded-xl md:rounded-2xl font-bold hover:scale-105 active:scale-95 transition-transform shadow-lg cursor-pointer text-sm md:text-base"
+        className="bg-white text-black px-6 md:px-10 py-4 md:py-5 rounded-xl md:rounded-2xl font-bold hover:scale-105 active:scale-95 transition-transform shadow-lg cursor-pointer text-sm md:text-base flex items-center justify-center gap-2"
       >
-        {isSearching ? '...' : 'Buscar'}
+        {isSearching ? (
+          <>
+            <Loader2 className="w-4 h-4 md:w-5 md:h-5 shrink-0 animate-spin" />
+            Buscando
+          </>
+        ) : (
+          <>
+            <Search className="w-4 h-4 md:w-5 md:h-5 shrink-0" />
+            Buscar
+          </>
+        )}
       </button>
     </form>
   );

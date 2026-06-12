@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import type { BibliotecaItem, OrdemTipo, OrdemDirecao } from '../types';
 import type { FilaActions } from '../hooks/useFilaActions';
 import { api } from '../utils/api';
+import { Music, Trophy } from 'lucide-react';
 
 interface BibliotecaProps {
   items: BibliotecaItem[];
@@ -28,6 +29,8 @@ export default function Biblioteca({
   const [editingItem, setEditingItem] = useState<BibliotecaItem | null>(null);
   const [tempTitle, setTempTitle] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [editingLeaderboardIndex, setEditingLeaderboardIndex] = useState<number | null>(null);
+  const [tempLeaderboardName, setTempLeaderboardName] = useState('');
 
   const handleAddToQueue = (item: BibliotecaItem) => {
     const nova = { ...item, id: Date.now().toString(), status: 'pronto' };
@@ -88,20 +91,31 @@ export default function Biblioteca({
               {item.thumbnailUrl ? (
                 <img src={item.thumbnailUrl} className="w-12 h-12 md:w-14 md:h-14 rounded-lg md:rounded-xl object-cover shadow-sm shrink-0" />
               ) : (
-                <div className="w-12 h-12 md:w-14 md:h-14 bg-zinc-800 rounded-lg md:rounded-xl flex items-center justify-center shrink-0">🎵</div>
+                <div className="w-12 h-12 md:w-14 md:h-14 bg-zinc-800 rounded-lg md:rounded-xl flex items-center justify-center shrink-0">
+                  <Music className="w-5 h-5 text-zinc-500" />
+                </div>
               )}
-              <p className="font-bold text-sm md:text-base text-zinc-200 truncate">{item.titulo}</p>
+              <div className="flex flex-col min-w-0">
+                <p className="font-bold text-sm md:text-base text-zinc-200 truncate leading-snug">{item.titulo}</p>
+                {item.leaderboard && item.leaderboard.length > 0 && (
+                  <p className="text-[10px] text-amber-500 font-black tracking-wider uppercase mt-0.5 leading-none flex items-center gap-1">
+                    <Trophy className="w-3 h-3 shrink-0" /> Recorde: {item.leaderboard[0].nome} ({item.leaderboard[0].score} pts)
+                  </p>
+                )}
+              </div>
             </div>
 
-            <div className="flex items-center gap-1.5 md:gap-2 shrink-0 ml-3">
+             <div className="flex items-center gap-1.5 md:gap-2 shrink-0 ml-3">
               {/* Botão de Editar (Lápis) */}
               <button
                 onClick={() => {
                   setEditingItem(item);
                   setTempTitle(item.titulo);
                   setShowDeleteConfirm(false);
+                  setEditingLeaderboardIndex(null);
+                  setTempLeaderboardName('');
                 }}
-                className="opacity-100 md:opacity-0 group-hover:opacity-100 p-2 text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800 rounded-lg md:rounded-xl transition-all cursor-pointer flex items-center justify-center"
+                className="p-2 text-zinc-500 hover:text-zinc-350 bg-transparent border border-zinc-800 hover:border-zinc-700 hover:bg-zinc-800 rounded-lg md:rounded-xl transition-all cursor-pointer flex items-center justify-center"
                 title="Editar música"
               >
                 <svg className="w-3.5 h-3.5 md:w-4 md:h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
@@ -112,7 +126,7 @@ export default function Biblioteca({
               {/* Botão de Adicionar à Fila */}
               <button
                 onClick={() => handleAddToQueue(item)}
-                className="bg-zinc-850 hover:bg-emerald-500 text-zinc-300 hover:text-black px-4 md:px-5 py-2 md:py-2.5 rounded-lg md:rounded-xl font-bold text-xs md:text-sm transition-all cursor-pointer"
+                className="bg-transparent border border-zinc-700 hover:border-emerald-500 hover:bg-emerald-500 text-zinc-300 hover:text-black px-4 md:px-5 py-2 md:py-2.5 rounded-lg md:rounded-xl font-bold text-xs md:text-sm transition-all cursor-pointer"
               >
                 + Fila
               </button>
@@ -139,6 +153,122 @@ export default function Biblioteca({
                 />
               </div>
 
+              {/* Gerenciamento de Ranking / Leaderboard */}
+              <div className="border-t border-zinc-800/80 pt-4 mt-2">
+                <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2.5">Ranking Histórico</label>
+                {editingItem.leaderboard && editingItem.leaderboard.length > 0 ? (
+                  <div className="flex flex-col gap-2 max-h-36 overflow-y-auto custom-scrollbar pr-1">
+                    {editingItem.leaderboard.map((entry, index) => {
+                      const isEditingThis = editingLeaderboardIndex === index;
+                      return (
+                        <div key={index} className="flex justify-between items-center bg-zinc-950/60 border border-zinc-800 px-3 py-2 rounded-xl">
+                          <div className="flex flex-col min-w-0 flex-1 mr-2">
+                            {isEditingThis ? (
+                              <input
+                                type="text"
+                                value={tempLeaderboardName}
+                                onChange={e => setTempLeaderboardName(e.target.value)}
+                                className="w-full bg-zinc-900 border border-zinc-750 focus:border-emerald-500 text-white rounded-lg px-2 py-1 text-xs focus:outline-none transition-all font-bold"
+                                placeholder="Nome do jogador"
+                                autoFocus
+                              />
+                            ) : (
+                              <span className="text-xs font-black text-zinc-200 truncate">{entry.nome}</span>
+                            )}
+                            <span className="text-[9px] font-mono text-zinc-500 mt-0.5">{entry.score} pts</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isEditingThis ? (
+                              <>
+                                {/* Confirmar Edição */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!tempLeaderboardName.trim()) return alert('O nome não pode ser vazio!');
+                                    const updated = editingItem.leaderboard!.map((e, idx) => 
+                                      idx === index ? { ...e, nome: tempLeaderboardName.trim() } : e
+                                    );
+
+                                    api.biblioteca.updateLeaderboard(editingItem.id, updated).then(res => {
+                                      if (res.success) {
+                                        setEditingItem({ ...editingItem, leaderboard: updated });
+                                        setEditingLeaderboardIndex(null);
+                                        onRefresh();
+                                      }
+                                    }).catch(() => alert('Erro ao atualizar leaderboard.'));
+                                  }}
+                                  className="p-1.5 hover:bg-zinc-800 rounded-lg text-emerald-500 hover:text-emerald-400 transition-colors cursor-pointer"
+                                  title="Salvar nome"
+                                >
+                                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                                  </svg>
+                                </button>
+                                {/* Cancelar Edição */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingLeaderboardIndex(null);
+                                    setTempLeaderboardName('');
+                                  }}
+                                  className="p-1.5 hover:bg-zinc-800 rounded-lg text-zinc-500 hover:text-red-500 transition-colors cursor-pointer"
+                                  title="Cancelar"
+                                >
+                                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                                  </svg>
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {/* Editar Nome */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingLeaderboardIndex(index);
+                                    setTempLeaderboardName(entry.nome);
+                                  }}
+                                  className="p-1.5 hover:bg-zinc-800 rounded-lg text-zinc-500 hover:text-emerald-400 transition-colors cursor-pointer"
+                                  title="Editar nome"
+                                >
+                                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                  </svg>
+                                </button>
+                                
+                                {/* Excluir Score */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!confirm(`Remover permanentemente a pontuação de ${entry.nome}?`)) return;
+                                    const updated = editingItem.leaderboard!.filter((_, idx) => idx !== index);
+
+                                    api.biblioteca.updateLeaderboard(editingItem.id, updated).then(res => {
+                                      if (res.success) {
+                                        setEditingItem({ ...editingItem, leaderboard: updated });
+                                        onRefresh();
+                                      }
+                                    }).catch(() => alert('Erro ao remover pontuação.'));
+                                  }}
+                                  className="p-1.5 hover:bg-zinc-850 rounded-lg text-zinc-500 hover:text-red-500 transition-colors cursor-pointer"
+                                  title="Excluir pontuação"
+                                >
+                                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                  </svg>
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-zinc-650 italic">Sem recordes para esta música ainda.</p>
+                )}
+              </div>
+
               <div className="flex flex-col gap-2.5 mt-2">
                 <div className="flex justify-between gap-3">
                   {/* Botão Vermelho de Apagar com Ícone de Lixeira */}
@@ -160,6 +290,8 @@ export default function Biblioteca({
                         if (res.success) {
                           onRefresh();
                           setEditingItem(null);
+                          setEditingLeaderboardIndex(null);
+                          setTempLeaderboardName('');
                         } else {
                           alert('Erro ao renomear música.');
                         }
@@ -174,7 +306,11 @@ export default function Biblioteca({
                 </div>
 
                 <button
-                  onClick={() => setEditingItem(null)}
+                  onClick={() => {
+                    setEditingItem(null);
+                    setEditingLeaderboardIndex(null);
+                    setTempLeaderboardName('');
+                  }}
                   className="w-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 py-3 rounded-xl font-bold text-xs transition-all cursor-pointer"
                 >
                   Cancelar
@@ -205,6 +341,8 @@ export default function Biblioteca({
                           onRefresh();
                           setEditingItem(null);
                           setShowDeleteConfirm(false);
+                          setEditingLeaderboardIndex(null);
+                          setTempLeaderboardName('');
                         } else {
                           alert('Erro ao excluir música.');
                         }

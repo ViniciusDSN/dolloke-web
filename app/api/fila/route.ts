@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import fs from 'fs';
+import path from 'path';
 import { PATHS } from '../_shared/config';
 import { DEFAULT_CONFIG } from '../../constants';
+import { liveEmitter } from '../_shared/liveState';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,6 +62,7 @@ export async function POST(request: Request) {
       if (body.vocVolume !== undefined) state.config.vocVolume = body.vocVolume;
       if (body.vocalsEnabled !== undefined) state.config.vocalsEnabled = body.vocalsEnabled;
       if (body.micEffectsEnabled !== undefined) state.config.micEffectsEnabled = body.micEffectsEnabled;
+      if (body.micEnabled !== undefined) state.config.micEnabled = body.micEnabled;
       break;
 
     case 'TOGGLE_PLAY':
@@ -80,6 +83,7 @@ export async function POST(request: Request) {
           isPlaying: false,
         };
         state.jogadores = [];
+        state.config.micEnabled = false;
         state.fila.splice(idx, 1);
       }
       break;
@@ -93,21 +97,105 @@ export async function POST(request: Request) {
       }
       break;
 
+    case 'UPDATE_PLAYER': {
+      const player = state.jogadores.find((j: any) => j.id === body.player?.id);
+      if (player) {
+        if (body.player.nome !== undefined) player.nome = body.player.nome;
+        if (body.player.foto !== undefined) player.foto = body.player.foto;
+        if (body.player.deviceId !== undefined) player.deviceId = body.player.deviceId;
+      }
+      break;
+    }
+
     case 'START_SONG':
       if (state.tocando) {
         state.tocando.fase = 'cantando';
         state.tocando.syncTime = 0;
         state.tocando.syncTimestamp = Date.now();
-        state.tocando.isPlaying = true;
+        state.tocando.isPlaying = false;
+        state.config.micEnabled = false;
       }
       break;
 
     case 'FINISH':
       if (state.tocando) {
+        // --- Obter o ID da pasta correto (folder para novos, ou id para existentes) ---
+        const songId = state.tocando.folder || state.tocando.id;
+        const folderPath = path.join(PATHS.BIBLIOTECA, songId);
+
+        // --- Tentar carregar maxScore do notas.json ---
+        let maxScore = 0;
+        const notasPath = PATHS.notasJson(songId);
+        if (fs.existsSync(notasPath)) {
+          try {
+            const notas = JSON.parse(fs.readFileSync(notasPath, 'utf-8'));
+            maxScore = notas.length;
+          } catch (e) {
+            console.error('Erro ao ler notas.json para maxScore:', e);
+          }
+        }
+        state.tocando.maxScore = maxScore;
+
+        // --- Atualizar leaderboard da música no disco ---
+        try {
+          if (fs.existsSync(folderPath)) {
+            const leaderboardPath = path.join(folderPath, 'leaderboard.json');
+            let leaderboard: any[] = [];
+            if (fs.existsSync(leaderboardPath)) {
+              try {
+                leaderboard = JSON.parse(fs.readFileSync(leaderboardPath, 'utf-8'));
+              } catch (e) {
+                console.error('Erro ao ler leaderboard.json:', e);
+              }
+            }
+
+            // Atualiza recordes de cada cantor que cantou e fez pontos
+            state.jogadores.forEach((player: any) => {
+              if (!player.nome || player.score <= 0) return;
+              const normalizedName = player.nome.trim();
+              const idx = leaderboard.findIndex(
+                (entry: any) => entry.nome.trim().toLowerCase() === normalizedName.toLowerCase()
+              );
+
+              if (idx !== -1) {
+                // Atualiza se a nova pontuação for melhor
+                if (player.score > leaderboard[idx].score) {
+                  leaderboard[idx].score = player.score;
+                  leaderboard[idx].date = Date.now();
+                }
+              } else {
+                leaderboard.push({
+                  nome: normalizedName,
+                  score: player.score,
+                  date: Date.now()
+                });
+              }
+            });
+
+            // Ordena decrescente
+            leaderboard.sort((a, b) => b.score - a.score);
+
+            // Grava de volta no disco
+            fs.writeFileSync(leaderboardPath, JSON.stringify(leaderboard, null, 2), 'utf-8');
+          }
+        } catch (err) {
+          console.error('Falha ao gravar leaderboard ao finalizar música:', err);
+        }
+
+        // --- Adicionar ao histórico e limpar ---
         state.historico.unshift({
           ...state.tocando,
           leaderboard: [...state.jogadores].sort((a: any, b: any) => b.score - a.score),
         });
+        state.tocando = null;
+        state.jogadores = [];
+      }
+      break;
+
+    case 'CANCEL':
+      if (state.tocando) {
+        const { fase, syncTime, syncTimestamp, isPlaying, ...pristineItem } = state.tocando;
+        state.fila.unshift(pristineItem);
         state.tocando = null;
         state.jogadores = [];
       }
@@ -146,14 +234,24 @@ export async function POST(request: Request) {
     case 'UPDATE_DATA': {
       const item = state.fila.find((i: any) => i.id === body.id);
       if (item) {
-        if (body.status) item.status = body.status;
-        if (body.instrumentalUrl) item.instrumentalUrl = body.instrumentalUrl;
-        if (body.vocalsUrl) item.vocalsUrl = body.vocalsUrl;
+        if (body.status !== undefined) item.status = body.status;
+        if (body.instrumentalUrl !== undefined) item.instrumentalUrl = body.instrumentalUrl;
+        if (body.vocalsUrl !== undefined) item.vocalsUrl = body.vocalsUrl;
+        if (body.folder !== undefined) item.folder = body.folder;
       }
       break;
     }
   }
 
   saveState(state);
+
+  // Emitir notificação instantânea apenas para ações que precisam de resposta imediata.
+  // SYNC_TIME e ADD_SCORE são de alta frequência e propagam via file watcher (150ms).
+  // Emitir para estas causaria um loop de feedback ou spam excessivo.
+  const INSTANT_ACTIONS = ['TOGGLE_PLAY', 'PLAY', 'START_SONG', 'FINISH', 'CANCEL', 'ADD', 'REMOVE', 'MOVE', 'CLEAR_HISTORY', 'SET_CONFIG'];
+  if (INSTANT_ACTIONS.includes(body.action)) {
+    liveEmitter.emit('state-change');
+  }
+
   return NextResponse.json(state);
 }

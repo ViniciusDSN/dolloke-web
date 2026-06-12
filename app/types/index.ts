@@ -31,6 +31,8 @@ export interface FilaItem {
   syncTime?: number;
   syncTimestamp?: number;
   leaderboard?: LeaderboardEntry[];
+  maxScore?: number;
+  folder?: string;
 }
 
 /** Jogador registrado */
@@ -65,6 +67,7 @@ export interface AppConfig {
   vocVolume: number;
   vocalsEnabled: boolean;
   micEffectsEnabled: boolean;
+  micEnabled: boolean;
 }
 
 /** Estado global sincronizado via SSE */
@@ -121,6 +124,7 @@ export interface BibliotecaItem {
   instrumentalUrl: string;
   vocalsUrl: string;
   createdAt: number;
+  leaderboard?: LeaderboardEntry[];
 }
 
 /** Configuração de voz processada (efeitos de áudio) */

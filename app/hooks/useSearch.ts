@@ -8,7 +8,7 @@ import type { FilaActions } from './useFilaActions';
  * Hook para busca de músicas (YouTube + LRC).
  * Encapsula busca, seleção de resultados e disparo de processamento.
  */
-export function useSearch(filaActions: FilaActions) {
+export function useSearch(filaActions: FilaActions, onDownloadStarted?: () => void) {
   const [ytResults, setYtResults] = useState<YtResult[]>([]);
   const [lrcResults, setLrcResults] = useState<LrcResult[]>([]);
   const [selectedYt, setSelectedYt] = useState<YtResult | null>(null);
@@ -51,7 +51,8 @@ export function useSearch(filaActions: FilaActions) {
 
     await filaActions.addToQueue(nova);
     resetState();
-  }, [selectedYt, filaActions]);
+    if (onDownloadStarted) onDownloadStarted();
+  }, [selectedYt, filaActions, onDownloadStarted]);
 
   const resetState = useCallback(() => {
     setShowModal(false);

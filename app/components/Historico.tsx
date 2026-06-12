@@ -1,6 +1,7 @@
 "use client";
 import React, { useState } from 'react';
 import type { FilaItem } from '../types';
+import { Trophy } from 'lucide-react';
 
 interface HistoricoProps {
   historico: FilaItem[];
@@ -39,8 +40,8 @@ export default function Historico({ historico, onClear }: HistoricoProps) {
             <div className="flex-1 min-w-0">
               <p className="font-bold text-xs md:text-sm text-zinc-400 truncate">{item.titulo}</p>
               {item.leaderboard && item.leaderboard.length > 0 && (
-                <p className="text-[9px] md:text-[10px] text-amber-500 font-bold mt-1">
-                  🏆 {item.leaderboard[0].nome} ({item.leaderboard[0].score} pts)
+                <p className="text-[9px] md:text-[10px] text-amber-500 font-bold mt-1 flex items-center gap-1">
+                  <Trophy className="w-3 h-3 shrink-0" /> {item.leaderboard[0].nome} ({item.leaderboard[0].score} pts{item.maxScore ? ` | ${Math.round((item.leaderboard[0].score / item.maxScore) * 100)}% de acerto` : ''})
                 </p>
               )}
             </div>

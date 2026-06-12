@@ -131,21 +131,9 @@ body {
   animation: fadeInScale 0.5s ease-out forwards;
 }
 
-/* Efeito shimmer no texto da letra ativa */
+/* Efeito no texto da letra ativa */
 .lyric-active {
-  background: linear-gradient(
-    90deg,
-    #ffffff 0%,
-    #10b981 25%,
-    #ffffff 50%,
-    #10b981 75%,
-    #ffffff 100%
-  );
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  animation: shimmer 3s linear infinite;
+  color: var(--accent);
 }
 
 /* ==========================================
@@ -153,12 +141,12 @@ body {
    Usa clamp() para se adaptar de monitor a TV
    ========================================== */
 .tv-lyric-text {
-  font-size: clamp(1.8rem, 3.5vw, 4rem);
-  line-height: 1.2;
+  font-size: clamp(1.25rem, 2.1vw, 2.2rem);
+  line-height: 1.15;
 }
 
 .tv-lyric-active {
-  font-size: clamp(2.2rem, 4.5vw, 5rem);
+  font-size: clamp(1.65rem, 2.8vw, 3rem);
 }
 
 .tv-score-text {
@@ -177,7 +165,7 @@ body {
    CONTAGEM ANIMADA DE PONTOS
    ========================================== */
 .score-counter {
-  transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: all 0.16s linear;
   display: inline-block;
 }
 
@@ -227,4 +215,47 @@ input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 4px;
   background: #27272a;
+}
+
+/* ==========================================
+   DISCO DE VINIL GIRATÓRIO (UI)
+   ========================================== */
+@keyframes vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-vinyl {
+  animation: vinyl-spin 5s linear infinite;
+}
+
+.animate-vinyl-paused {
+  animation-play-state: paused;
+}
+
+@keyframes countdownStep {
+  0% {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  20% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+  80% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+}
+
+.countdown-step {
+  animation: countdownStep 1s cubic-bezier(0.25, 1, 0.5, 1) forwards;
 }

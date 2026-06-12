@@ -68,6 +68,17 @@ export async function GET() {
         }
       }
 
+      // 3.5 Ler leaderboard.json
+      let leaderboard = [];
+      const leaderboardPath = path.join(folderPath, 'leaderboard.json');
+      if (fs.existsSync(leaderboardPath)) {
+        try {
+          leaderboard = JSON.parse(fs.readFileSync(leaderboardPath, 'utf-8'));
+        } catch (e) {
+          console.error(`Erro ao ler leaderboard de ${folder}:`, e);
+        }
+      }
+
       // 4. Montar objeto final
       biblioteca.push({
         ...info,
@@ -75,6 +86,7 @@ export async function GET() {
         instrumentalUrl: `/api/stream?folder=${encodeURIComponent(folder)}&type=instrumental`,
         vocalsUrl: `/api/stream?folder=${encodeURIComponent(folder)}&type=vocal`,
         createdAt: stat.birthtimeMs || stat.mtimeMs || 0,
+        leaderboard,
       });
     }
 
@@ -88,44 +100,53 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const { action, id, titulo } = await request.json();
-
+    const { action, id, titulo, leaderboard } = await request.json();
+ 
     if (!id) {
       return NextResponse.json({ error: 'ID da música é obrigatório' }, { status: 400 });
     }
-
+ 
     const folderPath = path.join(PATHS.BIBLIOTECA, id);
-
+ 
     if (!fs.existsSync(folderPath)) {
       return NextResponse.json({ error: 'Música não encontrada' }, { status: 404 });
     }
-
+ 
     if (action === 'DELETE') {
       fs.rmSync(folderPath, { recursive: true, force: true });
       return NextResponse.json({ success: true, message: 'Música deletada com sucesso' });
     }
-
+ 
     if (action === 'EDIT') {
       if (!titulo) {
         return NextResponse.json({ error: 'Título é obrigatório para edição' }, { status: 400 });
       }
-
+ 
       const infoPath = path.join(folderPath, 'info.json');
       let info: any = {};
-
+ 
       if (fs.existsSync(infoPath)) {
         try {
           info = JSON.parse(fs.readFileSync(infoPath, 'utf-8'));
         } catch { /* ignora erro de parse */ }
       }
-
+ 
       info.titulo = titulo;
       info.id = id;
-
+ 
       fs.writeFileSync(infoPath, JSON.stringify(info, null, 2), 'utf-8');
       return NextResponse.json({ success: true, info });
     }
-
+ 
+    if (action === 'UPDATE_LEADERBOARD') {
+      if (!Array.isArray(leaderboard)) {
+        return NextResponse.json({ error: 'Leaderboard inválido' }, { status: 400 });
+      }
+      const leaderboardPath = path.join(folderPath, 'leaderboard.json');
+      fs.writeFileSync(leaderboardPath, JSON.stringify(leaderboard, null, 2), 'utf-8');
+      return NextResponse.json({ success: true, leaderboard });
+    }
+ 
     return NextResponse.json({ error: 'Ação inválida' }, { status: 400 });
   } catch (error: any) {
     console.error('Erro na API de biblioteca:', error);

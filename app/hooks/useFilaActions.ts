@@ -40,12 +40,20 @@ export function useFilaActions() {
     return send({ action: 'FINISH' });
   }, [send]);
 
+  const cancel = useCallback(() => {
+    return send({ action: 'CANCEL' });
+  }, [send]);
+
   const setHostType = useCallback((type: 'pc' | 'tv') => {
     return send({ action: 'SET_HOST_TYPE', type });
   }, [send]);
 
   const joinLobby = useCallback((player: { id: string; nome: string; foto: string | null; deviceId?: string }) => {
     return send({ action: 'JOIN_LOBBY', player: { ...player } });
+  }, [send]);
+
+  const updatePlayer = useCallback((player: { id: string; nome: string; foto: string | null; deviceId?: string }) => {
+    return send({ action: 'UPDATE_PLAYER', player: { ...player } });
   }, [send]);
 
   const startSong = useCallback(() => {
@@ -80,8 +88,10 @@ export function useFilaActions() {
     updateData,
     play,
     finish,
+    cancel,
     setHostType,
     joinLobby,
+    updatePlayer,
     startSong,
     addScore,
     setConfig,

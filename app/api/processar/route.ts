@@ -4,6 +4,9 @@ import fs from 'fs';
 import path from 'path';
 import { PATHS } from '../_shared/config';
 
+// Lock em memória para evitar processamento duplicado da mesma pasta
+const processandoAgora = new Set<string>();
+
 export async function POST(request: Request) {
   try {
     const { ytUrl, lyrics, titulo } = await request.json();
@@ -14,6 +17,13 @@ export async function POST(request: Request) {
 
     const nomePastaSeguro = titulo.replace(/[^a-zA-Z0-9]/g, '_');
     const songDir = PATHS.songDir(nomePastaSeguro);
+
+    // Previne chamada duplicada para a mesma música
+    if (processandoAgora.has(nomePastaSeguro)) {
+      console.log(`[Dolloke] Processamento de "${titulo}" já em andamento. Ignorando chamada duplicada.`);
+      return NextResponse.json({ success: true, folder: nomePastaSeguro });
+    }
+    processandoAgora.add(nomePastaSeguro);
 
     if (!fs.existsSync(songDir)) fs.mkdirSync(songDir, { recursive: true });
 
@@ -32,12 +42,33 @@ export async function POST(request: Request) {
     const comando = `set "PATH=${PATHS.VENV_SCRIPTS};%PATH%" && "${PATHS.PYTHON_EXE}" "${PATHS.PYTHON_SCRIPT}" "${urlSegura}" "${songDir}" > "${logPath}" 2>&1`;
 
     exec(comando, { shell: 'cmd.exe' }, (error) => {
+      // Libera o lock ao finalizar (sucesso ou erro)
+      processandoAgora.delete(nomePastaSeguro);
+
       if (error) {
         console.error(`Falha no Python para "${titulo}". Código: ${error.code}. Veja: ${logPath}`);
+
+        // Antes de gravar erro, verifica se o processamento completou com sucesso
+        // (pode ter retornado código != 0 mas gerado os arquivos corretamente)
+        try {
+          const files = fs.existsSync(songDir)
+            ? fs.readdirSync(songDir).map(f => f.toLowerCase())
+            : [];
+          const audioExts = ['.wav', '.mp3', '.flac'];
+          const hasInstrumental = files.some(f => f.startsWith('instrumental') && audioExts.some(ext => f.endsWith(ext)));
+          const hasVocal = files.some(f => f.startsWith('vocal') && audioExts.some(ext => f.endsWith(ext)));
+          const hasNotas = files.includes('notas.json');
+
+          if (hasInstrumental && hasVocal && hasNotas) {
+            console.log(`Python retornou código ${error.code} para "${titulo}", mas os arquivos foram gerados com sucesso. Ignorando erro.`);
+            return;
+          }
+        } catch { /* silêncio — prossegue para gravar o erro */ }
+
         try {
           if (!fs.existsSync(erroPath)) {
             fs.writeFileSync(erroPath, JSON.stringify({
-              erro: `O processo Python falhou antes de iniciar (código ${error.code}). Verifique se o Python e o venv estão configurados corretamente.`,
+              erro: `O processo Python falhou (código ${error.code}). Verifique se o Python e o venv estão configurados corretamente.`,
               timestamp: new Date().toISOString(),
             }), 'utf-8');
           }

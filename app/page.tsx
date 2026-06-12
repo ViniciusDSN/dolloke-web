@@ -1,5 +1,6 @@
 "use client";
 import React, { useState, useCallback } from 'react';
+import { Mic } from 'lucide-react';
 
 // Hooks
 import { useSSE } from './hooks/useSSE';
@@ -20,9 +21,12 @@ import Historico from './components/Historico';
 import RegistroJogadorModal from './components/RegistroJogadorModal';
 import LetraManualModal from './components/LetraManualModal';
 import LobbyScreen from './components/LobbyScreen';
-import TVSidebar from './components/TVSidebar';
+import LeftSidebar from './components/LeftSidebar';
+import RightSidebar from './components/RightSidebar';
 import MobileBottomBar from './components/MobileBottomBar';
 import KaraokePlayer from './components/KaraokePlayer';
+
+import { useRouter } from 'next/navigation';
 
 // ==========================================
 // PÁGINA PRINCIPAL — ORQUESTRADOR
@@ -33,16 +37,31 @@ export default function Home() {
     livePitchesRef.current[data.playerId] = data.pitch;
   }, []);
 
-  const globalState = useSSE(handlePitchUpdate);
+  const [globalState, hasLoaded] = useSSE(handlePitchUpdate);
   const [modo, alterarModo] = useModo();
   const filaActions = useFilaActions();
+  const router = useRouter();
 
   const [query, setQuery] = useState('');
   const biblioteca = useBiblioteca(query);
-  const search = useSearch(filaActions);
+  const search = useSearch(filaActions, () => setQuery(''));
   const registration = usePlayerRegistration(modo, filaActions, globalState);
 
   useDownloadQueue(globalState, modo, filaActions, biblioteca.carregar);
+
+  // Redirecionamento automático para a rota de cantar (/cantar) quando o show começar
+  React.useEffect(() => {
+    if (modo === 'celular') {
+      const isRegisteredSinger = globalState.tocando &&
+        globalState.tocando.fase !== 'lobby' &&
+        registration.mobilePlayer &&
+        globalState.jogadores?.some(j => j.id === registration.mobilePlayer?.id);
+
+      if (isRegisteredSinger) {
+        router.push('/cantar');
+      }
+    }
+  }, [modo, globalState.tocando, globalState.jogadores, registration.mobilePlayer, router]);
 
   // Carregar biblioteca no mount
   React.useEffect(() => {
@@ -55,7 +74,10 @@ export default function Home() {
     const hostType = modo === 'pc' ? 'pc' : 'tv';
     await filaActions.setHostType(hostType);
     await filaActions.play(prox.id);
-  }, [globalState.fila, modo, filaActions]);
+    if (modo === 'celular' && registration.mobilePlayer) {
+      await filaActions.joinLobby(registration.mobilePlayer);
+    }
+  }, [globalState.fila, modo, filaActions, registration.mobilePlayer]);
 
   const handleSearch = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,6 +91,8 @@ export default function Home() {
     return (
       <RegistroJogadorModal
         modo={modo}
+        isEditMode={Boolean(registration.editingPlayerId)}
+        editingFoto={registration.editingPlayerFoto}
         tempNome={registration.tempNome}
         onTempNomeChange={registration.setTempNome}
         isCapturing={registration.isCapturing}
@@ -91,12 +115,16 @@ export default function Home() {
   if ((modo === 'tv' || modo === 'pc') && globalState.tocando) {
     const isLobbyPhase = globalState.tocando.fase === 'lobby';
 
-    return (
-      <div className="h-screen w-full bg-black flex overflow-hidden font-sans">
-        <TVSidebar fila={globalState.fila} modo={modo} filaActions={filaActions} />
-
-        <div className="flex-1 flex flex-col items-center justify-center p-4 md:p-8 relative">
-          {isLobbyPhase ? (
+    if (isLobbyPhase) {
+      return (
+        <div className="h-screen w-full bg-black flex gap-4 p-4 overflow-hidden font-sans">
+          <LeftSidebar
+            jogadores={globalState.jogadores || []}
+            modo={modo}
+            onEncerrar={() => filaActions.cancel()}
+            isTV={modo === 'tv'}
+          />
+          <div className="flex-1 flex flex-col items-center justify-center bg-zinc-900/40 border border-zinc-800 rounded-2xl p-4 md:p-8 min-w-0 overflow-y-auto custom-scrollbar">
             <LobbyScreen
               tocando={globalState.tocando}
               jogadores={globalState.jogadores || []}
@@ -104,21 +132,32 @@ export default function Home() {
               filaActions={filaActions}
               onAbrirRegistro={registration.abrirRegistro}
             />
-          ) : (
-            <KaraokePlayer
-              lrcText={globalState.tocando.lrcText!}
-              instrumentalUrl={globalState.tocando.instrumentalUrl!}
-              vocalsUrl={globalState.tocando.vocalsUrl!}
-              thumbnailUrl={globalState.tocando.thumbnailUrl || undefined}
-              jogadores={globalState.jogadores || []}
-              modo={modo}
-              tocando={globalState.tocando}
-              config={globalState.config}
-              livePitchesRef={livePitchesRef}
-              onFinish={() => filaActions.finish()}
-            />
-          )}
+          </div>
+          <RightSidebar 
+            fila={globalState.fila} 
+            tocando={globalState.tocando} 
+            isPlaying={globalState.tocando?.isPlaying}
+            isTV={modo === 'tv'}
+          />
         </div>
+      );
+    }
+
+    return (
+      <div className="h-screen w-full bg-black flex overflow-hidden font-sans">
+        <KaraokePlayer
+          lrcText={globalState.tocando.lrcText!}
+          instrumentalUrl={globalState.tocando.instrumentalUrl!}
+          vocalsUrl={globalState.tocando.vocalsUrl!}
+          thumbnailUrl={globalState.tocando.thumbnailUrl || undefined}
+          jogadores={globalState.jogadores || []}
+          modo={modo}
+          tocando={globalState.tocando}
+          config={globalState.config}
+          livePitchesRef={livePitchesRef}
+          onFinish={() => filaActions.finish()}
+          fila={globalState.fila}
+        />
       </div>
     );
   }
@@ -130,6 +169,7 @@ export default function Home() {
 
   const searchResultsElement = (
     <SearchResults
+      isSearching={search.isSearching}
       searchDone={search.searchDone}
       ytResults={search.ytResults}
       lrcResults={search.lrcResults}
@@ -155,12 +195,12 @@ export default function Home() {
       <div className="flex-1 flex flex-col gap-5 md:gap-6">
         <Header modo={modo} onModoChange={alterarModo} />
 
-        {hasPronto && !globalState.tocando && (
+        {modo !== 'celular' && hasPronto && !globalState.tocando && (
           <button
             onClick={handleCantar}
-            className="w-full bg-emerald-500 text-black py-6 md:py-8 rounded-4xl md:rounded-[2.5rem] font-black text-xl md:text-3xl hover:scale-[1.02] active:scale-95 transition-all shadow-[0_20px_50px_rgba(16,185,129,0.3)] cursor-pointer uppercase tracking-widest"
+            className="w-full bg-emerald-500 text-black py-6 md:py-8 rounded-4xl md:rounded-[2.5rem] font-black text-xl md:text-3xl hover:scale-[1.02] active:scale-95 transition-all shadow-[0_20px_50px_rgba(16,185,129,0.3)] cursor-pointer uppercase tracking-widest flex items-center justify-center gap-3"
           >
-            Cantar Agora 🎤
+            Cantar Agora <Mic className="w-6 h-6 md:w-8 md:h-8" />
           </button>
         )}
 
@@ -179,16 +219,18 @@ export default function Home() {
           </div>
         </div>
 
-        <Biblioteca
-          items={biblioteca.items}
-          query={query}
-          ordemTipo={biblioteca.ordemTipo}
-          ordemDirecao={biblioteca.ordemDirecao}
-          onOrdemTipoChange={biblioteca.setOrdemTipo}
-          onToggleDirecao={biblioteca.toggleOrdemDirecao}
-          filaActions={filaActions}
-          onRefresh={biblioteca.carregar}
-        />
+        {!(query && biblioteca.items.length === 0) && (
+          <Biblioteca
+            items={biblioteca.items}
+            query={query}
+            ordemTipo={biblioteca.ordemTipo}
+            ordemDirecao={biblioteca.ordemDirecao}
+            onOrdemTipoChange={biblioteca.setOrdemTipo}
+            onToggleDirecao={biblioteca.toggleOrdemDirecao}
+            filaActions={filaActions}
+            onRefresh={biblioteca.carregar}
+          />
+        )}
 
         {/* Desktop: resultados online */}
         <div className="hidden md:block">
@@ -224,6 +266,9 @@ export default function Home() {
         mobilePlayer={registration.mobilePlayer}
         filaActions={filaActions}
         onAbrirRegistro={registration.abrirRegistro}
+        onEditarPerfil={registration.abrirEditarPerfil}
+        onAbrirLobby={handleCantar}
+        canOpenLobby={hasPronto}
       />
     </div>
   );

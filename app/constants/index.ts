@@ -11,7 +11,7 @@ export const TOLERANCIA_DIFICULDADE = 2.5;
 export const SCORE_SEND_INTERVAL_MS = 3000;
 
 /** Intervalo de atualização visual dos scores (ms) */
-export const VISUAL_UPDATE_INTERVAL_MS = 500;
+export const VISUAL_UPDATE_INTERVAL_MS = 150;
 
 /** Intervalo de polling de status de processamento (ms) */
 export const POLLING_INTERVAL_MS = 3000;
@@ -43,6 +43,10 @@ export const SERVER_SYNC_INTERVAL_S = 10;
 /** Intervalo do cronômetro invisível do celular (ms) */
 export const MOBILE_TIMER_INTERVAL_MS = 50;
 
+export const LIVE_PITCH_POST_INTERVAL_MS = 140;
+
+export const LIVE_PITCH_DELTA_THRESHOLD = 0.7;
+
 /** Configuração padrão do app */
 export const DEFAULT_CONFIG: AppConfig = {
   hostType: 'pc',
@@ -51,4 +55,5 @@ export const DEFAULT_CONFIG: AppConfig = {
   vocVolume: 0.5,
   vocalsEnabled: false,
   micEffectsEnabled: true,
+  micEnabled: false,
 };

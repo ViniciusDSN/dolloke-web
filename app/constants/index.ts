@@ -56,4 +56,6 @@ export const DEFAULT_CONFIG: AppConfig = {
   vocalsEnabled: false,
   micEffectsEnabled: true,
   micEnabled: false,
+  latencyCelular: 250,
+  latencyPC: 150,
 };

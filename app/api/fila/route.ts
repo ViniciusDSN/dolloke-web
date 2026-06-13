@@ -63,6 +63,8 @@ export async function POST(request: Request) {
       if (body.vocalsEnabled !== undefined) state.config.vocalsEnabled = body.vocalsEnabled;
       if (body.micEffectsEnabled !== undefined) state.config.micEffectsEnabled = body.micEffectsEnabled;
       if (body.micEnabled !== undefined) state.config.micEnabled = body.micEnabled;
+      if (body.latencyCelular !== undefined) state.config.latencyCelular = body.latencyCelular;
+      if (body.latencyPC !== undefined) state.config.latencyPC = body.latencyPC;
       break;
 
     case 'TOGGLE_PLAY':

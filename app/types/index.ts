@@ -68,6 +68,8 @@ export interface AppConfig {
   vocalsEnabled: boolean;
   micEffectsEnabled: boolean;
   micEnabled: boolean;
+  latencyCelular?: number;
+  latencyPC?: number;
 }
 
 /** Estado global sincronizado via SSE */

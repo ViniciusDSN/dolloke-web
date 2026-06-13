@@ -141,7 +141,7 @@ body {
    Usa clamp() para se adaptar de monitor a TV
    ========================================== */
 .tv-lyric-text {
-  font-size: clamp(1.25rem, 2.1vw, 2.2rem);
+  font-size: clamp(1.65rem, 2.8vw, 3rem);
   line-height: 1.15;
 }
 

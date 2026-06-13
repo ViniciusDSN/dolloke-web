@@ -61,6 +61,9 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
   const tocandoRef = useRef(tocando);
   useEffect(() => { tocandoRef.current = tocando; }, [tocando]);
 
+  const configRef = useRef(config);
+  useEffect(() => { configRef.current = config; }, [config]);
+
   // Refs de controle de pitch em tempo real no celular
   const localPitchesRef = useRef<Record<string, number>>({});
   const lastPostTimeRef = useRef<number>(0);
@@ -246,8 +249,10 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
           }
 
           if (pitch !== -1 && tocandoRef.current && tocandoRef.current.isPlaying !== false) {
+            const delaySeconds = (configRef.current?.latencyCelular ?? 250) / 1000;
             const currentSongTime = currentSongTimeRef.current;
-            const expectedIndex = notasGabaritoRef.current.findIndex(n => Math.abs(n.t - currentSongTime) < 0.1);
+            const adjustedTime = currentSongTime - delaySeconds;
+            const expectedIndex = notasGabaritoRef.current.findIndex(n => Math.abs(n.t - adjustedTime) < 0.15);
 
             if (expectedIndex !== -1) {
               const expected = notasGabaritoRef.current[expectedIndex];
@@ -402,6 +407,7 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
             livePitchesRef={localPitchesRef}
             height={75} // Altura otimizada para telas mobile
             isMobile={true}
+            config={config}
           />
         </div>
       )}
@@ -467,7 +473,7 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
                   setLocalTime(currentTime);
                 }}
                 onChange={e => {
-                  setLocalTime(parseFloat(e.target.value));
+                  setLocalTime(parseFloat(e.currentTarget.value));
                 }} 
                 onPointerUp={e => {
                   const newTime = parseFloat(e.currentTarget.value);
@@ -594,6 +600,8 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
               />
               <span className="text-[9px] font-mono font-bold text-zinc-300 w-8">{Math.round((isDraggingVolume ? localVolumeGeral : volumeGeral) * 100)}%</span>
             </div>
+
+            
             
           </div>
         </div>

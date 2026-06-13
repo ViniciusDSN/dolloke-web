@@ -104,6 +104,9 @@ export default function KaraokePlayer({
   const micEffectsRef = useRef<Map<string, MicEffectNodes>>(new Map());
   const floatArraysRef = useRef<Record<string, any>>({});
 
+  const configRef = useRef(config);
+  useEffect(() => { configRef.current = config; }, [config]);
+
   const isTV = modo === 'tv';
 
   // Cores persistentes para os cantores (deve bater com o visualizador)
@@ -248,7 +251,9 @@ export default function KaraokePlayer({
 
           if (pitch === -1) return;
 
-          const expectedIndex = notasGabaritoRef.current.findIndex(n => Math.abs(n.t - currTime) < 0.1);
+          const delaySeconds = (configRef.current?.latencyPC ?? 150) / 1000;
+          const adjustedTime = currTime - delaySeconds;
+          const expectedIndex = notasGabaritoRef.current.findIndex(n => Math.abs(n.t - adjustedTime) < 0.15);
           if (expectedIndex === -1) return;
 
           const expected = notasGabaritoRef.current[expectedIndex];
@@ -351,13 +356,15 @@ export default function KaraokePlayer({
  
   // --- Sincronização de volume externo ---
   useEffect(() => {
-    if (config && !isDraggingVolume) {
-      if (config.volumeGeral !== undefined && config.volumeGeral !== masterVolume) setMasterVolume(config.volumeGeral);
-      if (config.instVolume !== undefined && config.instVolume !== instVolume) setInstVolume(config.instVolume);
-      if (config.vocVolume !== undefined && config.vocVolume !== vocVolume) setVocVolume(config.vocVolume);
-      if (config.vocalsEnabled !== undefined && config.vocalsEnabled !== vocalsEnabled) setVocalsEnabled(config.vocalsEnabled);
-      if (config.micEffectsEnabled !== undefined && config.micEffectsEnabled !== micEffectsEnabled) setMicEffectsEnabled(config.micEffectsEnabled);
-      if (config.micEnabled !== undefined && config.micEnabled !== micEnabled) setMicEnabled(config.micEnabled);
+    if (config) {
+      if (!isDraggingVolume) {
+        if (config.volumeGeral !== undefined && config.volumeGeral !== masterVolume) setMasterVolume(config.volumeGeral);
+        if (config.instVolume !== undefined && config.instVolume !== instVolume) setInstVolume(config.instVolume);
+        if (config.vocVolume !== undefined && config.vocVolume !== vocVolume) setVocVolume(config.vocVolume);
+        if (config.vocalsEnabled !== undefined && config.vocalsEnabled !== vocalsEnabled) setVocalsEnabled(config.vocalsEnabled);
+        if (config.micEffectsEnabled !== undefined && config.micEffectsEnabled !== micEffectsEnabled) setMicEffectsEnabled(config.micEffectsEnabled);
+        if (config.micEnabled !== undefined && config.micEnabled !== micEnabled) setMicEnabled(config.micEnabled);
+      }
     }
   }, [config, isDraggingVolume, micEnabled]);
  
@@ -595,6 +602,7 @@ export default function KaraokePlayer({
               players={jogadores}
               livePitchesRef={livePitchesRef}
               height={isTV ? 140 : 110}
+              config={config}
             />
           )}
         </div>
@@ -653,9 +661,9 @@ export default function KaraokePlayer({
                   const isActive = diff === 0;
                    const baseClasses = `text-center py-1.5 w-full whitespace-normal break-words tracking-tight leading-tight transition-all duration-150 ease-linear origin-center transform-gpu font-black ${isTV ? 'tv-lyric-text' : 'text-xl md:text-2xl lg:text-3xl xl:text-4xl'}`;
                   let stateClasses = '';
-                   if (isActive) stateClasses = `${isTV ? 'tv-lyric-active' : ''} scale-[1.03] md:scale-[1.06] opacity-100 lyric-active drop-shadow-[0_0_14px_rgba(16,185,129,0.45)]`;
-                  else if (diff < 0) stateClasses = `text-zinc-500 scale-95 ${diff === -2 ? 'opacity-20' : 'opacity-50'}`;
-                  else stateClasses = `text-zinc-400 scale-100 ${diff === 3 ? 'opacity-20' : diff === 2 ? 'opacity-40' : 'opacity-70'}`;
+                   if (isActive) stateClasses = `${isTV ? 'tv-lyric-active' : ''} opacity-100 lyric-active drop-shadow-[0_0_14px_rgba(16,185,129,0.45)]`;
+                  else if (diff < 0) stateClasses = `text-zinc-500 ${diff === -2 ? 'opacity-20' : 'opacity-50'}`;
+                  else stateClasses = `text-zinc-400 ${diff === 3 ? 'opacity-20' : diff === 2 ? 'opacity-40' : 'opacity-70'}`;
 
                   return (
                     <div key={index} className="w-full flex flex-col items-center">

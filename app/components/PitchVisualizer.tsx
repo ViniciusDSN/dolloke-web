@@ -1,6 +1,6 @@
 "use client";
 import React, { useRef, useEffect } from 'react';
-import type { NotaGabarito } from '../types';
+import type { NotaGabarito, AppConfig } from '../types';
 import { noteFromPitch } from '../utils/audio';
 import { TOLERANCIA_DIFICULDADE } from '../constants';
 
@@ -38,11 +38,13 @@ interface PitchVisualizerProps {
     score: number;
     // Cor do cantor atribuída pelo player
     color?: string;
+    deviceId?: string;
   }[];
   // Dicionário de pitches em tempo real passado como Ref para evitar re-renderizações React
   livePitchesRef: React.RefObject<Record<string, number>>;
   height?: number;
   isMobile?: boolean;
+  config?: AppConfig;
 }
 
 // Paleta de cores vibrantes para os cantores caso não tenham uma definida
@@ -62,6 +64,7 @@ export default function PitchVisualizer({
   livePitchesRef,
   height = 180,
   isMobile = false,
+  config,
 }: PitchVisualizerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const playheadRatio = 0.25; // Playhead posicionado a 25% da esquerda
@@ -76,6 +79,11 @@ export default function PitchVisualizer({
   useEffect(() => {
     currentTimeRef.current = currentTime;
   }, [currentTime]);
+
+  const configRef = useRef<AppConfig | undefined>(config);
+  useEffect(() => {
+    configRef.current = config;
+  }, [config]);
 
   // --- 1. Agrupar gabarito de notas em cápsulas horizontais ---
   useEffect(() => {
@@ -253,11 +261,18 @@ export default function PitchVisualizer({
         let currentMidi: number | null = null;
         let matched = false;
 
+        const currentConfig = configRef.current;
+        const latencyMs = player.deviceId 
+          ? (currentConfig?.latencyPC ?? 150) 
+          : (currentConfig?.latencyCelular ?? 250);
+        const latencySec = latencyMs / 1000;
+        const adjustedTime = currTime - latencySec;
+
         if (pitchHz && pitchHz > 0) {
           const rawMidi = noteFromPitch(pitchHz);
 
-          // Achar a nota guia esperada no momento atual para alinhar oitavas
-          const expectedNote = gabarito.find(n => Math.abs(n.t - currTime) < 0.2);
+          // Achar a nota guia esperada no tempo ajustado para alinhar oitavas
+          const expectedNote = gabarito.find(n => Math.abs(n.t - adjustedTime) < 0.2);
 
           if (expectedNote && expectedNote.f > 0) {
             const expMidi = noteFromPitch(expectedNote.f);
@@ -277,14 +292,14 @@ export default function PitchVisualizer({
 
         // Adiciona novo ponto no histórico
         history.push({
-          time: currTime,
+          time: adjustedTime,
           midi: currentMidi,
           matched,
         });
 
-        // Limpa o histórico de pontos muito antigos (fora da tela à esquerda, ex: >3s no passado)
+        // Limpa o histórico de pontos muito antigos (fora da tela à esquerda, ex: >6s no passado)
         singerHistoriesRef.current[player.id] = history.filter(
-          pt => pt.time >= currTime - 3
+          pt => pt.time >= currTime - 6
         );
 
         // 2. Desenhar a Linha de Rastro (Style Nightingale)
@@ -321,6 +336,7 @@ export default function PitchVisualizer({
 
         // 3. Desenhar o Cursor/Ponteiro no Playhead (Style Fortnite Festival)
         if (currentMidi !== null) {
+          const cursorX = playheadX - latencySec * pxPerSec;
           const cursorY = H / 2 - (currentMidi - centerMidi) * pixelsPerSemitone;
           
           ctx.save();
@@ -331,20 +347,20 @@ export default function PitchVisualizer({
           // Efeito de pulso se estiver acertando
           const radius = matched ? (isMobile ? 7 : 9) : (isMobile ? 5 : 6);
           ctx.beginPath();
-          ctx.arc(playheadX, cursorY, radius, 0, Math.PI * 2);
+          ctx.arc(cursorX, cursorY, radius, 0, Math.PI * 2);
           ctx.fill();
 
           // Detalhe brilhante branco no centro do cursor
           ctx.fillStyle = '#ffffff';
           ctx.beginPath();
-          ctx.arc(playheadX, cursorY, radius * 0.4, 0, Math.PI * 2);
+          ctx.arc(cursorX, cursorY, radius * 0.4, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
 
           // 4. Sistema de Partículas (Ao acertar a nota)
           if (matched && Math.random() < 0.6) {
             particulasRef.current.push({
-              x: playheadX,
+              x: cursorX,
               y: cursorY,
               vx: (Math.random() - 0.7) * 2.5 - 1.5, // espalha para trás (esquerda)
               vy: (Math.random() - 0.5) * 4.5,

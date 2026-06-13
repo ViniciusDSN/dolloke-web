@@ -59,6 +59,7 @@ export default function KaraokePlayer({
   fila = [],
 }: KaraokePlayerProps) {
   const [lyrics, setLyrics] = useState<LrcLine[]>([]);
+  const scoringEnabled = config?.scoringEnabled !== false;
   const [currentLineIndex, setCurrentLineIndex] = useState(-1);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -236,7 +237,8 @@ export default function KaraokePlayer({
         if (!instRef.current || !audioContextRef.current) return;
         const currTime = instRef.current.currentTime;
 
-        analysersRef.current.forEach((analyser, playerId) => {
+        if (configRef.current?.scoringEnabled !== false) {
+          analysersRef.current.forEach((analyser, playerId) => {
           // Reutiliza o Float32Array para evitar pausar a execução com Garbage Collection
           let dataArray = floatArraysRef.current[playerId];
           if (!dataArray || dataArray.length !== analyser.frequencyBinCount) {
@@ -275,6 +277,7 @@ export default function KaraokePlayer({
             }
           }
         });
+        }
         gameLoopRef.current = requestAnimationFrame(gameLoop);
       };
       gameLoopRef.current = requestAnimationFrame(gameLoop);
@@ -539,6 +542,16 @@ export default function KaraokePlayer({
   // TELA DE PÓDIO (MODULARIZADA)
   // ==========================================
   if (isFinished) {
+    if (!scoringEnabled) {
+      return (
+        <div className="h-full w-full bg-black flex flex-col items-center justify-center font-sans text-center fade-scale p-8">
+          <h1 className="text-3xl md:text-5xl font-black text-white mb-4">Show Concluído!</h1>
+          <p className="text-zinc-400 text-sm md:text-base font-bold uppercase tracking-widest animate-pulse">
+            Obrigado por cantar! Retornando ao lobby em breve...
+          </p>
+        </div>
+      );
+    }
     return (
       <Podium
         jogadores={jogadoresRef.current}
@@ -597,7 +610,7 @@ export default function KaraokePlayer({
       <div className="flex-1 flex flex-col gap-4 min-w-0 h-full">
         {/* Header Block: PitchVisualizer */}
         <div className="w-full shrink-0 flex flex-col gap-3">
-          {notasGabaritoRef.current && notasGabaritoRef.current.length > 0 && (
+          {scoringEnabled && notasGabaritoRef.current && notasGabaritoRef.current.length > 0 && (
             <PitchVisualizer
               gabarito={notasGabaritoRef.current}
               currentTime={currentTime}
@@ -809,6 +822,7 @@ export default function KaraokePlayer({
                     <span className={`text-[10px] font-black uppercase tracking-wider transition-colors duration-300 ${micEffectsEnabled ? 'text-emerald-400' : 'text-zinc-500'}`}>Efeitos</span>
                   </label>
                 </div>
+
               </div>
             </div>
           )}

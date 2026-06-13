@@ -58,4 +58,5 @@ export const DEFAULT_CONFIG: AppConfig = {
   micEnabled: false,
   latencyCelular: 250,
   latencyPC: 150,
+  scoringEnabled: true,
 };

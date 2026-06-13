@@ -155,7 +155,7 @@ export default function Home() {
           tocando={globalState.tocando}
           config={globalState.config}
           livePitchesRef={livePitchesRef}
-          onFinish={() => filaActions.finish()}
+          onFinish={(completed) => filaActions.finish(completed)}
           fila={globalState.fila}
         />
       </div>

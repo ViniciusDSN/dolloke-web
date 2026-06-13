@@ -33,7 +33,7 @@ export default function Biblioteca({
   const [tempLeaderboardName, setTempLeaderboardName] = useState('');
 
   const handleAddToQueue = (item: BibliotecaItem) => {
-    const nova = { ...item, id: Date.now().toString(), status: 'pronto' };
+    const nova = { ...item, id: Date.now().toString(), folder: item.id, status: 'pronto' };
     filaActions.addToQueue(nova);
   };
 

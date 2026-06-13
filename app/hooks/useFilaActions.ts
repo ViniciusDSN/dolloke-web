@@ -36,8 +36,8 @@ export function useFilaActions() {
     return send({ action: 'PLAY', id });
   }, [send]);
 
-  const finish = useCallback(() => {
-    return send({ action: 'FINISH' });
+  const finish = useCallback((completed: boolean = false) => {
+    return send({ action: 'FINISH', completed });
   }, [send]);
 
   const cancel = useCallback(() => {

@@ -138,50 +138,52 @@ export async function POST(request: Request) {
         }
         state.tocando.maxScore = maxScore;
 
-        // --- Atualizar leaderboard da música no disco ---
-        try {
-          if (fs.existsSync(folderPath)) {
-            const leaderboardPath = path.join(folderPath, 'leaderboard.json');
-            let leaderboard: any[] = [];
-            if (fs.existsSync(leaderboardPath)) {
-              try {
-                leaderboard = JSON.parse(fs.readFileSync(leaderboardPath, 'utf-8'));
-              } catch (e) {
-                console.error('Erro ao ler leaderboard.json:', e);
-              }
-            }
-
-            // Atualiza recordes de cada cantor que cantou e fez pontos
-            state.jogadores.forEach((player: any) => {
-              if (!player.nome || player.score <= 0) return;
-              const normalizedName = player.nome.trim();
-              const idx = leaderboard.findIndex(
-                (entry: any) => entry.nome.trim().toLowerCase() === normalizedName.toLowerCase()
-              );
-
-              if (idx !== -1) {
-                // Atualiza se a nova pontuação for melhor
-                if (player.score > leaderboard[idx].score) {
-                  leaderboard[idx].score = player.score;
-                  leaderboard[idx].date = Date.now();
+        // --- Atualizar leaderboard da música no disco se ela foi concluída ---
+        if (body.completed) {
+          try {
+            if (fs.existsSync(folderPath)) {
+              const leaderboardPath = path.join(folderPath, 'leaderboard.json');
+              let leaderboard: any[] = [];
+              if (fs.existsSync(leaderboardPath)) {
+                try {
+                  leaderboard = JSON.parse(fs.readFileSync(leaderboardPath, 'utf-8'));
+                } catch (e) {
+                  console.error('Erro ao ler leaderboard.json:', e);
                 }
-              } else {
-                leaderboard.push({
-                  nome: normalizedName,
-                  score: player.score,
-                  date: Date.now()
-                });
               }
-            });
 
-            // Ordena decrescente
-            leaderboard.sort((a, b) => b.score - a.score);
+              // Atualiza recordes de cada cantor que cantou e fez pontos
+              state.jogadores.forEach((player: any) => {
+                if (!player.nome || player.score <= 0) return;
+                const normalizedName = player.nome.trim();
+                const idx = leaderboard.findIndex(
+                  (entry: any) => entry.nome.trim().toLowerCase() === normalizedName.toLowerCase()
+                );
 
-            // Grava de volta no disco
-            fs.writeFileSync(leaderboardPath, JSON.stringify(leaderboard, null, 2), 'utf-8');
+                if (idx !== -1) {
+                  // Atualiza se a nova pontuação for melhor
+                  if (player.score > leaderboard[idx].score) {
+                    leaderboard[idx].score = player.score;
+                    leaderboard[idx].date = Date.now();
+                  }
+                } else {
+                  leaderboard.push({
+                    nome: normalizedName,
+                    score: player.score,
+                    date: Date.now()
+                  });
+                }
+              });
+
+              // Ordena decrescente
+              leaderboard.sort((a, b) => b.score - a.score);
+
+              // Grava de volta no disco
+              fs.writeFileSync(leaderboardPath, JSON.stringify(leaderboard, null, 2), 'utf-8');
+            }
+          } catch (err) {
+            console.error('Falha ao gravar leaderboard ao finalizar música:', err);
           }
-        } catch (err) {
-          console.error('Falha ao gravar leaderboard ao finalizar música:', err);
         }
 
         // --- Adicionar ao histórico e limpar ---

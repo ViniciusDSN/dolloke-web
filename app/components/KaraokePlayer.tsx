@@ -36,7 +36,7 @@ interface KaraokePlayerProps {
   instrumentalUrl: string;
   vocalsUrl: string;
   thumbnailUrl?: string;
-  onFinish: () => void;
+  onFinish: (completed: boolean) => void;
   jogadores: Jogador[];
   modo: string;
   tocando: FilaItem;
@@ -160,7 +160,9 @@ export default function KaraokePlayer({
   // --- Timer de fim de música ---
   useEffect(() => {
     if (isFinished) {
-      const timer = setTimeout(onFinish, POST_SONG_DELAY_MS);
+      const timer = setTimeout(() => {
+        onFinish(true);
+      }, POST_SONG_DELAY_MS);
       return () => clearTimeout(timer);
     }
   }, [isFinished, onFinish]);
@@ -582,7 +584,7 @@ export default function KaraokePlayer({
       <LeftSidebar
         jogadores={jogadores}
         modo={modo}
-        onEncerrar={onFinish}
+        onEncerrar={() => onFinish(false)}
         tocando={tocando}
         isPlaying={isPlaying}
         visualScores={visualScores}

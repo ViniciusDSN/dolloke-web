@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect, useRef, useCallback } from 'react';
-import type { GlobalState } from '../types';
+import type { GlobalState, LivePitchUpdate } from '../types';
 import { SSE_RECONNECT_DELAY_MS } from '../constants';
 import { api } from '../utils/api';
 
@@ -9,7 +9,7 @@ import { api } from '../utils/api';
  * Retorna o estado global atualizado em tempo real e permite ouvir atualizações rápidas de pitch.
  */
 export function useSSE(
-  onPitchUpdate?: (data: { playerId: string; pitch: number }) => void
+  onPitchUpdate?: (data: LivePitchUpdate) => void
 ): [GlobalState, boolean] {
   const [globalState, setGlobalState] = useState<GlobalState>({
     fila: [],

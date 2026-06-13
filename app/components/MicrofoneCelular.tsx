@@ -10,8 +10,10 @@ import {
   MOBILE_TIMER_INTERVAL_MS,
   LIVE_PITCH_POST_INTERVAL_MS,
   LIVE_PITCH_DELTA_THRESHOLD,
+  LIVE_PITCH_BATCH_INTERVAL_MS,
+  LIVE_PITCH_MAX_BATCH_SIZE,
+  LIVE_PITCH_SILENCE_HOLD_MS,
 } from '../constants';
-import PitchVisualizer from './PitchVisualizer';
 import { AlertTriangle, AlertCircle, User, Flame, Play, Pause, SkipForward, Loader2 } from 'lucide-react';
 
 // ==========================================
@@ -39,7 +41,6 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
   const [vocVolume, setVocVolume] = useState(0.5);
   const [vocalsEnabled, setVocalsEnabled] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-
   const [isDraggingVolume, setIsDraggingVolume] = useState(false);
   const [localVolumeGeral, setLocalVolumeGeral] = useState(1);
   const [localVocVolume, setLocalVocVolume] = useState(0.5);
@@ -62,9 +63,12 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
   useEffect(() => { tocandoRef.current = tocando; }, [tocando]);
 
   // Refs de controle de pitch em tempo real no celular
-  const localPitchesRef = useRef<Record<string, number>>({});
   const lastPostTimeRef = useRef<number>(0);
   const lastPostedPitchRef = useRef<number>(-1);
+  const lastSmoothedPitchRef = useRef<number>(-1);
+  const lastSilencePostRef = useRef<number>(0);
+  const pitchBatchRef = useRef<Array<{ pitch: number; capturedAt: number }>>([]);
+  const clockOffsetMsRef = useRef(0);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
   const requestWakeLock = useCallback(async () => {
@@ -116,6 +120,52 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
     };
   }, [isListening, requestWakeLock, releaseWakeLock]);
 
+  const syncClockOffset = useCallback(async () => {
+    const t0 = Date.now();
+    try {
+      const res = await fetch('/api/clock-sync');
+      if (!res.ok) return;
+      const data = await res.json();
+      const t1 = Date.now();
+      if (typeof data.serverTime !== 'number') return;
+      const rtt = t1 - t0;
+      clockOffsetMsRef.current = data.serverTime - (t0 + rtt / 2);
+    } catch {
+    }
+  }, []);
+
+  useEffect(() => {
+    syncClockOffset();
+    const interval = setInterval(syncClockOffset, 30000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') syncClockOffset();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [syncClockOffset]);
+
+  const flushPitchBatch = useCallback(() => {
+    if (!playerId || pitchBatchRef.current.length === 0) return;
+    const samples = pitchBatchRef.current.splice(0, pitchBatchRef.current.length);
+    fetch('/api/live-pitch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ playerId, samples }),
+    }).catch(() => {});
+  }, [playerId]);
+
+  useEffect(() => {
+    if (!isListening) return;
+    const interval = setInterval(flushPitchBatch, LIVE_PITCH_BATCH_INTERVAL_MS);
+    return () => {
+      clearInterval(interval);
+      flushPitchBatch();
+    };
+  }, [isListening, flushPitchBatch]);
+
   // --- Sincronizar config da TV ---
   useEffect(() => {
     if (config) {
@@ -144,10 +194,14 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
           })
           .catch(() => console.log('Música sem notas.'));
       }
+      return;
     }
+    notasGabaritoRef.current = [];
+    setMaxScore(0);
+    setSongDuration(0);
   }, [tocando?.instrumentalUrl]);
 
-  // --- Cronômetro invisível ---
+  // --- Cronômetro local estável (com resync apenas em drift alto) ---
   useEffect(() => {
     if (!tocando) return;
 
@@ -162,15 +216,32 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
 
     const interval = setInterval(() => {
       const now = Date.now();
-      const deltaSeconds = (now - lastUpdateLocalTimeRef.current) / 1000;
+      const elapsed = Math.max(0, (now - lastUpdateLocalTimeRef.current) / 1000);
       lastUpdateLocalTimeRef.current = now;
 
-      if (tocando.isPlaying !== false) {
-        currentSongTimeRef.current += deltaSeconds;
-        if (songDuration > 0 && currentSongTimeRef.current > songDuration + 5) {
-          currentSongTimeRef.current = songDuration + 5;
+      const syncTime = tocandoRef.current?.syncTime || 0;
+      const syncTimestamp = tocandoRef.current?.syncTimestamp || 0;
+      const isPlayingNow = tocandoRef.current?.isPlaying !== false;
+
+      if (isPlayingNow) {
+        currentSongTimeRef.current += elapsed;
+      } else {
+        currentSongTimeRef.current = syncTime;
+      }
+
+      if (isPlayingNow && syncTimestamp > 0) {
+        const serverNow = now + clockOffsetMsRef.current;
+        const targetTime = syncTime + Math.max(0, (serverNow - syncTimestamp) / 1000);
+        const drift = targetTime - currentSongTimeRef.current;
+        if (Math.abs(drift) > 0.9) {
+          currentSongTimeRef.current = targetTime;
         }
       }
+
+      if (songDuration > 0 && currentSongTimeRef.current > songDuration + 5) {
+        currentSongTimeRef.current = songDuration + 5;
+      }
+
       if (!isDraggingTimeline) {
         setCurrentTime(currentSongTimeRef.current);
       }
@@ -220,28 +291,40 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
         const source = ctx.createMediaStreamSource(stream);
         source.connect(analyser);
 
-        const dataArray = new Float32Array(analyser.frequencyBinCount);
+        const dataArray = new Float32Array(analyser.fftSize);
 
         const gameLoop = () => {
           analyser.getFloatTimeDomainData(dataArray);
-          const pitch = autoCorrelate(dataArray, ctx.sampleRate);
+          const rawPitch = autoCorrelate(dataArray, ctx.sampleRate);
+          let pitch = rawPitch;
+          if (rawPitch > 0) {
+            const prevSmooth = lastSmoothedPitchRef.current;
+            if (prevSmooth > 0) {
+              const maxStep = 5;
+              const clamped = Math.max(prevSmooth - maxStep, Math.min(prevSmooth + maxStep, rawPitch));
+              pitch = prevSmooth * 0.72 + clamped * 0.28;
+            }
+            lastSmoothedPitchRef.current = pitch;
+          } else {
+            lastSmoothedPitchRef.current = -1;
+          }
           let hittingNow = false;
 
-          // Salva no ref local para o visualizador do celular renderizar
-          localPitchesRef.current[playerId] = pitch;
-
-          // Envia o pitch para a TV via POST com throttle (15Hz / ~66ms)
+          // Envio otimizado de pitch para TV (batch + timestamp + gate adaptativo)
           if (tocandoRef.current?.isPlaying !== false) {
             const agora = Date.now();
+            const capturedAt = agora + clockOffsetMsRef.current;
             const mudouPitch = pitch !== -1 && (lastPostedPitchRef.current === -1 || Math.abs(pitch - lastPostedPitchRef.current) >= LIVE_PITCH_DELTA_THRESHOLD);
-            if (mudouPitch || agora - lastPostTimeRef.current >= LIVE_PITCH_POST_INTERVAL_MS) {
+            const deveEmitirSilencio = pitch === -1 && (agora - lastSilencePostRef.current >= LIVE_PITCH_SILENCE_HOLD_MS);
+
+            if (mudouPitch || deveEmitirSilencio || agora - lastPostTimeRef.current >= LIVE_PITCH_POST_INTERVAL_MS) {
               lastPostTimeRef.current = agora;
               lastPostedPitchRef.current = pitch;
-              fetch('/api/live-pitch', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ playerId, pitch }),
-              }).catch(() => {});
+              if (pitch === -1) lastSilencePostRef.current = agora;
+              pitchBatchRef.current.push({ pitch, capturedAt });
+              if (pitchBatchRef.current.length >= LIVE_PITCH_MAX_BATCH_SIZE) {
+                flushPitchBatch();
+              }
             }
           }
 
@@ -308,6 +391,9 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
       setIsListening(false);
       setIsHitting(false);
       lastPostedPitchRef.current = -1;
+      lastSmoothedPitchRef.current = -1;
+      lastSilencePostRef.current = 0;
+      pitchBatchRef.current = [];
       setDebugInfo('Música pausada. Microfone desligado.');
     };
 
@@ -392,19 +478,6 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
         </div>
       </div>
 
-      {/* Visualizador de Afinação Compacto no Celular */}
-      {notasGabaritoRef.current && notasGabaritoRef.current.length > 0 && (
-        <div className="relative z-10 w-full my-2 shrink-0">
-          <PitchVisualizer
-            gabarito={notasGabaritoRef.current}
-            currentTime={currentSongTimeRef.current}
-            players={[{ id: playerId, nome: jogador?.nome || 'Você', score: localScore, color: '#ff6b00' }]}
-            livePitchesRef={localPitchesRef}
-            height={75} // Altura otimizada para telas mobile
-            isMobile={true}
-          />
-        </div>
-      )}
 
       {/* Avatar + Pontuação */}
       <div className="relative z-10 flex flex-col items-center gap-3 my-2">

@@ -171,5 +171,23 @@ export interface SingerPitch {
 export interface LivePitchUpdate {
   playerId: string;
   pitch: number;
+  capturedAt?: number;
+  serverReceivedAt?: number;
+}
+
+export interface LivePitchBatchSample {
+  pitch: number;
+  capturedAt: number;
+}
+
+export interface LivePitchTimelineEvent {
+  time: number;
+  pitch: number;
+}
+
+export interface LivePitchTimelineBuffer {
+  events: LivePitchTimelineEvent[];
+  head: number;
+  lastAcceptedTime: number;
 }
 

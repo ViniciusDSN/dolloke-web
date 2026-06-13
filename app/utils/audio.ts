@@ -25,27 +25,13 @@ export function noteFromPitch(frequency: number): number {
 let correlationScratchBuffer = new Float64Array(2048);
 
 export function autoCorrelate(buf: Float32Array, sampleRate: number): number {
-  let SIZE = buf.length;
+  const SIZE = buf.length;
   let rms = 0;
   for (let i = 0; i < SIZE; i++) rms += buf[i] * buf[i];
   rms = Math.sqrt(rms / SIZE);
 
   // Limiar de silêncio — abaixo disso, não há som vocal suficiente
   if (rms < 0.02) return -1;
-
-  let r1 = 0;
-  let r2 = SIZE - 1;
-  const thres = 0.2;
-
-  for (let i = 0; i < SIZE / 2; i++) {
-    if (Math.abs(buf[i]) < thres) { r1 = i; break; }
-  }
-  for (let i = 1; i < SIZE / 2; i++) {
-    if (Math.abs(buf[SIZE - i]) < thres) { r2 = SIZE - i; break; }
-  }
-
-  buf = buf.subarray(r1, r2);
-  SIZE = buf.length;
 
   // Garante que o buffer de rascunho tem tamanho suficiente
   if (correlationScratchBuffer.length < SIZE) {
@@ -61,12 +47,22 @@ export function autoCorrelate(buf: Float32Array, sampleRate: number): number {
   }
 
   let d = 0;
-  while (c[d] > c[d + 1]) d++;
+  while (d < SIZE - 1 && c[d] > c[d + 1]) d++;
+
+  // Se bateu no fim sem encontrar um vale, sinal não é periódico o suficiente
+  if (d >= SIZE - 1) return -1;
 
   let maxval = -1;
   let maxpos = -1;
-  for (let i = d; i < SIZE; i++) {
+  // Limita a busca ao SIZE / 2 para garantir no mínimo 50% de sobreposição estável
+  const searchLimit = Math.floor(SIZE / 2);
+  for (let i = d; i < searchLimit; i++) {
     if (c[i] > maxval) { maxval = c[i]; maxpos = i; }
+  }
+
+  // Previne índices inválidos para a interpolação parabólica
+  if (maxpos <= 0 || maxpos >= searchLimit - 1) {
+    return -1;
   }
 
   let T0 = maxpos;
@@ -77,7 +73,13 @@ export function autoCorrelate(buf: Float32Array, sampleRate: number): number {
   const b = (x3 - x1) / 2;
   if (a) T0 = T0 - b / (2 * a);
 
-  return sampleRate / T0;
+  const freq = sampleRate / T0;
+  // Filtro de sanidade para voz humana (tipicamente entre 40Hz e 2000Hz)
+  if (isNaN(freq) || !isFinite(freq) || freq < 40 || freq > 2000) {
+    return -1;
+  }
+
+  return freq;
 }
 
 /**

@@ -27,14 +27,68 @@ import MobileBottomBar from './components/MobileBottomBar';
 import KaraokePlayer from './components/KaraokePlayer';
 
 import { useRouter } from 'next/navigation';
+import type { LivePitchTimelineBuffer, LivePitchUpdate } from './types';
 
 // ==========================================
 // PÁGINA PRINCIPAL — ORQUESTRADOR
 // ==========================================
 export default function Home() {
   const livePitchesRef = React.useRef<Record<string, number>>({});
-  const handlePitchUpdate = React.useCallback((data: { playerId: string; pitch: number }) => {
+  const livePitchEventsRef = React.useRef<Record<string, LivePitchTimelineBuffer>>({});
+  const syncTimeRef = React.useRef(0);
+  const syncTimestampRef = React.useRef(0);
+  const isPlayingRef = React.useRef(false);
+
+  const handlePitchUpdate = React.useCallback((data: LivePitchUpdate) => {
     livePitchesRef.current[data.playerId] = data.pitch;
+
+    if (!isPlayingRef.current) {
+      return;
+    }
+
+    if (typeof data.capturedAt !== 'number' || !Number.isFinite(data.capturedAt) || syncTimestampRef.current <= 0) {
+      return;
+    }
+
+    const time = syncTimeRef.current + Math.max(0, (data.capturedAt - syncTimestampRef.current) / 1000);
+    const buffer = livePitchEventsRef.current[data.playerId] || (livePitchEventsRef.current[data.playerId] = {
+      events: [],
+      head: 0,
+      lastAcceptedTime: Number.NEGATIVE_INFINITY,
+    });
+
+    if (time < buffer.lastAcceptedTime - 0.08) {
+      return;
+    }
+
+    const events = buffer.events;
+    const tail = events.length - 1;
+    if (tail >= buffer.head && Math.abs(events[tail].time - time) <= 0.03) {
+      events[tail].pitch = data.pitch;
+      if (time > buffer.lastAcceptedTime) {
+        buffer.lastAcceptedTime = time;
+      }
+      return;
+    }
+
+    events.push({ time, pitch: data.pitch });
+    if (time > buffer.lastAcceptedTime) {
+      buffer.lastAcceptedTime = time;
+    }
+
+    if (buffer.head > 32 && buffer.head > events.length / 2) {
+      events.splice(0, buffer.head);
+      buffer.head = 0;
+    }
+
+    if (events.length - buffer.head > 96) {
+      const drop = events.length - buffer.head - 96;
+      buffer.head += drop;
+      if (buffer.head > 32 && buffer.head > events.length / 2) {
+        events.splice(0, buffer.head);
+        buffer.head = 0;
+      }
+    }
   }, []);
 
   const [globalState, hasLoaded] = useSSE(handlePitchUpdate);
@@ -48,6 +102,19 @@ export default function Home() {
   const registration = usePlayerRegistration(modo, filaActions, globalState);
 
   useDownloadQueue(globalState, modo, filaActions, biblioteca.carregar);
+
+  React.useEffect(() => {
+    const tocando = globalState.tocando;
+    const prevTimestamp = syncTimestampRef.current;
+    syncTimeRef.current = tocando?.syncTime || 0;
+    syncTimestampRef.current = tocando?.syncTimestamp || 0;
+    isPlayingRef.current = tocando?.isPlaying !== false;
+
+    if (!tocando || syncTimestampRef.current !== prevTimestamp) {
+      livePitchEventsRef.current = {};
+      livePitchesRef.current = {};
+    }
+  }, [globalState.tocando?.syncTime, globalState.tocando?.syncTimestamp, globalState.tocando?.isPlaying]);
 
   // Redirecionamento automático para a rota de cantar (/cantar) quando o show começar
   React.useEffect(() => {
@@ -155,6 +222,7 @@ export default function Home() {
           tocando={globalState.tocando}
           config={globalState.config}
           livePitchesRef={livePitchesRef}
+          livePitchEventsRef={livePitchEventsRef}
           onFinish={() => filaActions.finish()}
           fila={globalState.fila}
         />

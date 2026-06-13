@@ -10,7 +10,7 @@ import {
   createMicEffectsChain,
   applyVoiceEffectsConfig,
 } from '../utils/audio';
-import type { Jogador, NotaGabarito, LrcLine, FilaItem, AppConfig, MicEffectNodes } from '../types';
+import type { Jogador, NotaGabarito, LrcLine, FilaItem, AppConfig, MicEffectNodes, LivePitchTimelineBuffer } from '../types';
 import {
   TOLERANCIA_DIFICULDADE,
   SCORE_SEND_INTERVAL_MS,
@@ -42,6 +42,7 @@ interface KaraokePlayerProps {
   tocando: FilaItem;
   config?: AppConfig;
   livePitchesRef: React.RefObject<Record<string, number>>;
+  livePitchEventsRef?: React.RefObject<Record<string, LivePitchTimelineBuffer>>;
   fila: FilaItem[];
 }
 
@@ -56,6 +57,7 @@ export default function KaraokePlayer({
   tocando,
   config,
   livePitchesRef,
+  livePitchEventsRef,
   fila = [],
 }: KaraokePlayerProps) {
   const [lyrics, setLyrics] = useState<LrcLine[]>([]);
@@ -162,6 +164,57 @@ export default function KaraokePlayer({
     }
   }, [isFinished, onFinish]);
 
+  useEffect(() => {
+    if (!livePitchEventsRef?.current) return;
+
+    const interval = setInterval(() => {
+      if (!instRef.current || tocando?.isPlaying === false) return;
+
+      const current = instRef.current.currentTime;
+      const lowerBound = current - 0.35;
+      const upperBound = current + 0.04;
+      const eventsByPlayer = livePitchEventsRef.current;
+
+      for (const playerId of Object.keys(eventsByPlayer)) {
+        const buffer = eventsByPlayer[playerId];
+        if (!buffer || buffer.head >= buffer.events.length) continue;
+
+        const events = buffer.events;
+        while (buffer.head < events.length && events[buffer.head].time < lowerBound) {
+          buffer.head += 1;
+        }
+
+        if (buffer.head > 32 && buffer.head > (events.length >> 1)) {
+          buffer.events = events.slice(buffer.head);
+          buffer.head = 0;
+        }
+
+        let selectedPitch: number | undefined;
+        let selectedDistance = Number.POSITIVE_INFINITY;
+        for (let i = buffer.head; i < buffer.events.length; i++) {
+          const event = buffer.events[i];
+          if (event.time > upperBound) break;
+          const distance = Math.abs(event.time - current);
+          if (distance <= selectedDistance) {
+            selectedDistance = distance;
+            selectedPitch = event.pitch;
+          }
+        }
+
+        if (selectedPitch !== undefined) {
+          const prev = livePitchesRef.current[playerId];
+          if (typeof prev === 'number' && prev > 0 && selectedPitch > 0) {
+            livePitchesRef.current[playerId] = prev * 0.68 + selectedPitch * 0.32;
+          } else {
+            livePitchesRef.current[playerId] = selectedPitch;
+          }
+        }
+      }
+    }, 16);
+
+    return () => clearInterval(interval);
+  }, [livePitchEventsRef, livePitchesRef, tocando?.isPlaying]);
+
   // --- Sistema unificado de microfones (PC) ---
   useEffect(() => {
     if (modo !== 'pc' || !isPlaying) {
@@ -212,7 +265,7 @@ export default function KaraokePlayer({
         const fxChain = createMicEffectsChain(ctx, micGain);
         micEffectsRef.current.set(player.id, fxChain);
 
-        const analyser = ctx.createAnalyser(); analyser.fftSize = 1024;
+        const analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
         source.connect(analyser);
         analysersRef.current.set(player.id, analyser);
       } catch (err) {
@@ -234,14 +287,13 @@ export default function KaraokePlayer({
         analysersRef.current.forEach((analyser, playerId) => {
           // Reutiliza o Float32Array para evitar pausar a execução com Garbage Collection
           let dataArray = floatArraysRef.current[playerId];
-          if (!dataArray || dataArray.length !== analyser.frequencyBinCount) {
-            dataArray = new Float32Array(analyser.frequencyBinCount);
+          if (!dataArray || dataArray.length !== analyser.fftSize) {
+            dataArray = new Float32Array(analyser.fftSize);
             floatArraysRef.current[playerId] = dataArray;
           }
           analyser.getFloatTimeDomainData(dataArray as any);
           const pitch = autoCorrelate(dataArray, ctx.sampleRate);
-          
-          // Registra o pitch no ref compartilhado para o visualizador (ou -1 se silencioso)
+
           if (livePitchesRef && livePitchesRef.current) {
             livePitchesRef.current[playerId] = pitch;
           }

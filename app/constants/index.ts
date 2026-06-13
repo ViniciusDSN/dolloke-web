@@ -38,14 +38,20 @@ export const POST_SONG_DELAY_MS = 10000;
 export const MAX_AUDIO_DRIFT_S = 0.3;
 
 /** Intervalo de sync com servidor durante reprodução (s) */
-export const SERVER_SYNC_INTERVAL_S = 10;
+export const SERVER_SYNC_INTERVAL_S = 1;
 
 /** Intervalo do cronômetro invisível do celular (ms) */
-export const MOBILE_TIMER_INTERVAL_MS = 50;
+export const MOBILE_TIMER_INTERVAL_MS = 33;
 
-export const LIVE_PITCH_POST_INTERVAL_MS = 140;
+export const LIVE_PITCH_POST_INTERVAL_MS = 180;
 
-export const LIVE_PITCH_DELTA_THRESHOLD = 0.7;
+export const LIVE_PITCH_DELTA_THRESHOLD = 1.8;
+
+export const LIVE_PITCH_BATCH_INTERVAL_MS = 120;
+
+export const LIVE_PITCH_MAX_BATCH_SIZE = 6;
+
+export const LIVE_PITCH_SILENCE_HOLD_MS = 700;
 
 /** Configuração padrão do app */
 export const DEFAULT_CONFIG: AppConfig = {

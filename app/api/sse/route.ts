@@ -44,7 +44,7 @@ export async function GET(req: Request) {
       liveEmitter.on('state-change', handleStateChange);
 
       // Ouvir atualizações de pitch em tempo real (em memória)
-      const handlePitchUpdate = (data: { playerId: string; pitch: number }) => {
+      const handlePitchUpdate = (data: { playerId: string; pitch: number; capturedAt?: number; serverReceivedAt?: number }) => {
         try {
           controller.enqueue(
             new TextEncoder().encode(`event: pitch-update\ndata: ${JSON.stringify(data)}\n\n`)

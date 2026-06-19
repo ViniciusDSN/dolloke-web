@@ -1,6 +1,6 @@
 "use client";
 import React from 'react';
-import type { FilaItem, Jogador, Modo } from '../types';
+import type { FilaItem, Jogador, Modo, AppConfig } from '../types';
 import type { FilaActions } from '../hooks/useFilaActions';
 import { Trophy, User, Mic } from 'lucide-react';
 
@@ -10,10 +10,12 @@ interface LobbyScreenProps {
   modo: Modo;
   filaActions: FilaActions;
   onAbrirRegistro: () => void;
+  config?: AppConfig;
 }
 
-export default function LobbyScreen({ tocando, jogadores, modo, filaActions, onAbrirRegistro }: LobbyScreenProps) {
+export default function LobbyScreen({ tocando, jogadores, modo, filaActions, onAbrirRegistro, config }: LobbyScreenProps) {
   const isTV = modo === 'tv';
+  const scoringEnabled = config?.scoringEnabled !== false;
 
   return (
     <div className="text-center w-full max-w-4xl fade-scale">
@@ -30,7 +32,7 @@ export default function LobbyScreen({ tocando, jogadores, modo, filaActions, onA
         {tocando.titulo}
       </h2>
 
-      {tocando.leaderboard && tocando.leaderboard.length > 0 && (
+      {scoringEnabled && tocando.leaderboard && tocando.leaderboard.length > 0 && (
         <div className={`max-w-xs mx-auto bg-zinc-900/40 border border-zinc-800/80 p-3 rounded-2xl backdrop-blur-md ${isTV ? 'mb-4' : 'mb-8'}`}>
           <span className="text-[9px] font-black text-amber-500 uppercase tracking-widest flex items-center justify-center gap-1.5 mb-2 text-center">
             <Trophy className="w-3 h-3 shrink-0" /> RECORDES DA MÚSICA
@@ -79,30 +81,32 @@ export default function LobbyScreen({ tocando, jogadores, modo, filaActions, onA
       </div>
 
       {modo === 'pc' && (
-        <div className="flex flex-col sm:flex-row gap-3 md:gap-4 justify-center mt-6 md:mt-8">
-          <button
-            onClick={() => filaActions.cancel()}
-            className="bg-red-500/10 text-red-500 border border-red-500/20 hover:bg-red-500 hover:text-white px-6 md:px-10 py-4 md:py-5 rounded-full font-bold text-base md:text-xl transition-all cursor-pointer shadow-lg active:scale-95 flex items-center justify-center gap-2"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-            Cancelar Música
-          </button>
-          <button
-            onClick={onAbrirRegistro}
-            className="bg-zinc-800 text-white border border-zinc-700 px-6 md:px-10 py-4 md:py-5 rounded-full font-bold text-base md:text-xl hover:bg-zinc-700 transition-colors shadow-lg cursor-pointer"
-          >
-            + Adicionar Cantor Local
-          </button>
-          {jogadores.length > 0 && (
+        <div className="flex flex-col items-center gap-4 mt-6 md:mt-8">
+          <div className="flex flex-col sm:flex-row gap-3 md:gap-4 justify-center w-full">
             <button
-              onClick={() => filaActions.startSong()}
-              className="bg-emerald-500 text-black px-10 md:px-16 py-4 md:py-5 rounded-full font-black text-base md:text-xl hover:scale-105 transition-all shadow-[0_10px_40px_rgba(16,185,129,0.3)] cursor-pointer flex items-center justify-center gap-2"
+              onClick={() => filaActions.cancel()}
+              className="bg-red-500/10 text-red-500 border border-red-500/20 hover:bg-red-500 hover:text-white px-6 md:px-10 py-4 md:py-5 rounded-full font-bold text-base md:text-xl transition-all cursor-pointer shadow-lg active:scale-95 flex items-center justify-center gap-2"
             >
-              COMEÇAR O SHOW <Mic className="w-5 h-5" />
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+              Cancelar Música
             </button>
-          )}
+            <button
+              onClick={onAbrirRegistro}
+              className="bg-zinc-800 text-white border border-zinc-700 px-6 md:px-10 py-4 md:py-5 rounded-full font-bold text-base md:text-xl hover:bg-zinc-700 transition-colors shadow-lg cursor-pointer"
+            >
+              + Adicionar Cantor Local
+            </button>
+            {jogadores.length > 0 && (
+              <button
+                onClick={() => filaActions.startSong()}
+                className="bg-emerald-500 text-black px-10 md:px-16 py-4 md:py-5 rounded-full font-black text-base md:text-xl hover:scale-105 transition-all shadow-[0_10px_40px_rgba(16,185,129,0.3)] cursor-pointer flex items-center justify-center gap-2"
+              >
+                COMEÇAR O SHOW <Mic className="w-5 h-5" />
+              </button>
+            )}
+          </div>
         </div>
       )}
 

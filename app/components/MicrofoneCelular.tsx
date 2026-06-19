@@ -26,6 +26,7 @@ interface MicrofoneCelularProps {
 }
 
 export default function MicrofoneCelular({ tocando, playerId, jogador, config }: MicrofoneCelularProps) {
+  const scoringEnabled = config?.scoringEnabled !== false;
   const [isListening, setIsListening] = useState(false);
   const [isHitting, setIsHitting] = useState(false);
   const [localScore, setLocalScore] = useState(0);
@@ -197,6 +198,16 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
   useEffect(() => {
     let active = true;
 
+    if (!scoringEnabled) {
+      setDebugInfo(
+        <span className="flex items-center gap-1 text-zinc-500">
+          Pontuação Desativada
+        </span>
+      );
+      setIsListening(false);
+      return;
+    }
+
     const startMic = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
         setDebugInfo(
@@ -323,7 +334,7 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
     }
 
     return () => { active = false; stopMic(); };
-  }, [tocando?.isPlaying]);
+  }, [tocando?.isPlaying, scoringEnabled]);
 
   // --- Função consolidada de config ---
   const sendConfig = useCallback((updates: Record<string, unknown>) => {
@@ -398,7 +409,7 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
       </div>
 
       {/* Visualizador de Afinação Compacto no Celular */}
-      {notasGabaritoRef.current && notasGabaritoRef.current.length > 0 && (
+      {scoringEnabled && notasGabaritoRef.current && notasGabaritoRef.current.length > 0 && (
         <div className="relative z-10 w-full my-2 shrink-0">
           <PitchVisualizer
             gabarito={notasGabaritoRef.current}
@@ -418,7 +429,7 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
           <div className="w-full h-full rounded-full flex items-center justify-center overflow-hidden bg-zinc-900">
             {jogador?.foto ? <img src={jogador.foto} className="w-full h-full object-cover" /> : <User className="w-8 h-8 text-zinc-500" />}
           </div>
-          {isHitting && (
+          {scoringEnabled && isHitting && (
             <div className="absolute -bottom-2 bg-emerald-500 text-black text-[8px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full shadow-lg flex items-center gap-0.5 justify-center z-10">
               Perfeito! <Flame className="w-2.5 h-2.5 text-black shrink-0" />
             </div>
@@ -427,23 +438,29 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
 
         <h3 className="text-sm font-black text-white tracking-tight leading-none">{jogador?.nome || 'Cantor'}</h3>
 
-        <div className="bg-zinc-900/60 border border-zinc-800/80 px-4 py-2.5 rounded-2xl flex flex-col items-center gap-1.5 backdrop-blur-md w-full max-w-[220px] relative overflow-hidden">
-          <span className="text-[8px] font-black text-zinc-500 uppercase tracking-widest leading-none">Sua Pontuação</span>
-          <div className="flex items-end gap-1.5 relative leading-none">
-            <span className="text-2xl font-black text-emerald-400 leading-none tracking-tighter score-counter">{localScore}</span>
-            <span className="text-xs font-bold text-zinc-650 mb-0.5">/ {maxScore}</span>
-            {scorePopups.map(pid => (
-              <span key={pid} className="absolute -top-3 right-0 text-emerald-400 font-black text-xs score-pop">+1</span>
-            ))}
+        {scoringEnabled ? (
+          <div className="bg-zinc-900/60 border border-zinc-800/80 px-4 py-2.5 rounded-2xl flex flex-col items-center gap-1.5 backdrop-blur-md w-full max-w-[220px] relative overflow-hidden">
+            <span className="text-[8px] font-black text-zinc-500 uppercase tracking-widest leading-none">Sua Pontuação</span>
+            <div className="flex items-end gap-1.5 relative leading-none">
+              <span className="text-2xl font-black text-emerald-400 leading-none tracking-tighter score-counter">{localScore}</span>
+              <span className="text-xs font-bold text-zinc-650 mb-0.5">/ {maxScore}</span>
+              {scorePopups.map(pid => (
+                <span key={pid} className="absolute -top-3 right-0 text-emerald-400 font-black text-xs score-pop">+1</span>
+              ))}
+            </div>
+            <div className="w-full bg-zinc-950 h-1 rounded-full overflow-hidden">
+              <div className="bg-linear-to-r from-emerald-500 to-emerald-300 h-full rounded-full transition-all duration-300" style={{ width: `${percentage}%` }} />
+            </div>
+            <div className="flex justify-between w-full text-[8px] font-bold text-zinc-500 px-1 mt-0.5 leading-none">
+              <span>{percentage}% de acerto</span>
+              <span className="font-mono text-zinc-650 truncate max-w-[100px]">{debugInfo}</span>
+            </div>
           </div>
-          <div className="w-full bg-zinc-950 h-1 rounded-full overflow-hidden">
-            <div className="bg-linear-to-r from-emerald-500 to-emerald-300 h-full rounded-full transition-all duration-300" style={{ width: `${percentage}%` }} />
+        ) : (
+          <div className="text-[10px] text-zinc-500 font-bold tracking-wider uppercase mt-1">
+            {debugInfo}
           </div>
-          <div className="flex justify-between w-full text-[8px] font-bold text-zinc-500 px-1 mt-0.5 leading-none">
-            <span>{percentage}% de acerto</span>
-            <span className="font-mono text-zinc-650 truncate max-w-[100px]">{debugInfo}</span>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Controles do PC/TV */}

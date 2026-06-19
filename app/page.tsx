@@ -123,6 +123,7 @@ export default function Home() {
             modo={modo}
             onEncerrar={() => filaActions.cancel()}
             isTV={modo === 'tv'}
+            config={globalState.config}
           />
           <div className="flex-1 flex flex-col items-center justify-center bg-zinc-900/40 border border-zinc-800 rounded-2xl p-4 md:p-8 min-w-0 overflow-y-auto custom-scrollbar">
             <LobbyScreen
@@ -131,6 +132,7 @@ export default function Home() {
               modo={modo}
               filaActions={filaActions}
               onAbrirRegistro={registration.abrirRegistro}
+              config={globalState.config}
             />
           </div>
           <RightSidebar 
@@ -193,7 +195,12 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-[#09090b] text-zinc-100 font-sans p-3 md:p-8 flex flex-col md:flex-row gap-6 md:gap-8 pb-32">
       <div className="flex-1 flex flex-col gap-5 md:gap-6">
-        <Header modo={modo} onModoChange={alterarModo} />
+        <Header 
+          modo={modo} 
+          onModoChange={alterarModo} 
+          config={globalState.config}
+          filaActions={filaActions}
+        />
 
         {modo !== 'celular' && hasPronto && !globalState.tocando && (
           <button

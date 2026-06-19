@@ -1,6 +1,6 @@
 "use client";
 import React from 'react';
-import type { Jogador, FilaItem } from '../types';
+import type { Jogador, FilaItem, AppConfig } from '../types';
 import { Trophy, User } from 'lucide-react';
 
 interface LeftSidebarProps {
@@ -13,6 +13,7 @@ interface LeftSidebarProps {
   comboCounters?: Record<string, { count: number; key: number }>;
   maxScore?: number;
   isTV?: boolean;
+  config?: AppConfig;
 }
 
 export default function LeftSidebar({
@@ -25,7 +26,9 @@ export default function LeftSidebar({
   comboCounters = {},
   maxScore = 0,
   isTV = false,
+  config,
 }: LeftSidebarProps) {
+  const scoringEnabled = config?.scoringEnabled !== false;
   // Paleta de cores vibrantes
   const PALETA_CORES = [
     '#ff6b00', // Laranja Elétrico
@@ -112,35 +115,41 @@ export default function LeftSidebar({
                         )}
                       </div>
                       {/* Rank Badge overlapping the bottom right of the avatar */}
-                      <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-zinc-950 border border-zinc-800 flex items-center justify-center shadow-md">
-                        <span className={`font-mono leading-none ${idx <= 2 ? 'text-xs' : 'text-[7px] text-zinc-400 font-black'}`}>
-                          {getRankBadge(idx)}
-                        </span>
-                      </div>
+                      {scoringEnabled && (
+                        <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-zinc-950 border border-zinc-800 flex items-center justify-center shadow-md">
+                          <span className={`font-mono leading-none ${idx <= 2 ? 'text-xs' : 'text-[7px] text-zinc-400 font-black'}`}>
+                            {getRankBadge(idx)}
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="font-black text-[11px] truncate text-white leading-tight">{j.nome}</p>
-                      <div className="flex items-baseline gap-1 mt-0.5">
-                        <p className="font-mono text-sm font-black leading-none score-counter" style={{ color: playerColor }}>
-                          {score}
-                        </p>
-                        {maxScore > 0 && (
-                          <p className="text-zinc-500 font-bold text-[9px]">/ {maxScore}</p>
-                        )}
-                      </div>
+                      {scoringEnabled && (
+                        <div className="flex items-baseline gap-1 mt-0.5">
+                          <p className="font-mono text-sm font-black leading-none score-counter" style={{ color: playerColor }}>
+                            {score}
+                          </p>
+                          {maxScore > 0 && (
+                            <p className="text-zinc-500 font-bold text-[9px]">/ {maxScore}</p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 
                   {/* Barra de progresso individual por cantor */}
-                  <div className="w-full bg-zinc-950 h-1.5 rounded-full overflow-hidden shrink-0">
-                    <div 
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{ width: `${scorePct}%`, backgroundColor: playerColor }}
-                    />
-                  </div>
+                  {scoringEnabled && (
+                    <div className="w-full bg-zinc-950 h-1.5 rounded-full overflow-hidden shrink-0">
+                      <div 
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{ width: `${scorePct}%`, backgroundColor: playerColor }}
+                      />
+                    </div>
+                  )}
 
                   {/* Pop de combo */}
-                  {combo && (
+                  {scoringEnabled && combo && (
                     <span 
                       key={combo.key} 
                       className="absolute right-2 top-0.5 font-black text-xs score-pop" 

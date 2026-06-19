@@ -70,6 +70,7 @@ export interface AppConfig {
   micEnabled: boolean;
   latencyCelular?: number;
   latencyPC?: number;
+  scoringEnabled?: boolean;
 }
 
 /** Estado global sincronizado via SSE */

@@ -65,6 +65,7 @@ export async function POST(request: Request) {
       if (body.micEnabled !== undefined) state.config.micEnabled = body.micEnabled;
       if (body.latencyCelular !== undefined) state.config.latencyCelular = body.latencyCelular;
       if (body.latencyPC !== undefined) state.config.latencyPC = body.latencyPC;
+      if (body.scoringEnabled !== undefined) state.config.scoringEnabled = body.scoringEnabled;
       break;
 
     case 'TOGGLE_PLAY':
@@ -220,8 +221,10 @@ export async function POST(request: Request) {
       break;
 
     case 'ADD_SCORE': {
-      const player = state.jogadores.find((j: any) => j.id === body.playerId);
-      if (player) player.score += body.points;
+      if (state.config.scoringEnabled !== false) {
+        const player = state.jogadores.find((j: any) => j.id === body.playerId);
+        if (player) player.score += body.points;
+      }
       break;
     }
 

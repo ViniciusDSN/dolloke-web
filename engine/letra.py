@@ -282,8 +282,17 @@ def _deslocar(linhas, d):
 # Whisper (whisper.cpp)
 # ------------------------------------------------------------------
 
+def _exe_whisper(pasta):
+    return os.path.join(pasta, 'whisper-cli.exe' if os.name == 'nt' else 'whisper-cli')
+
+
+def whisper_na_gpu(whisper_dir):
+    """Versão compilada com Vulkan (placa de vídeo) em <whisper>/vulkan."""
+    return os.path.isfile(_exe_whisper(os.path.join(whisper_dir, 'vulkan')))
+
+
 def whisper_segmentos(y, whisper_dir, threads, log, tmpdir):
-    exe = os.path.join(whisper_dir, 'whisper-cli.exe' if os.name == 'nt' else 'whisper-cli')
+    exe = _exe_whisper(whisper_dir)
     modelo = os.path.join(whisper_dir, 'ggml-large-v3-turbo-q5_0.bin')
     if not (os.path.isfile(exe) and os.path.isfile(modelo)):
         log('Whisper não instalado: pulando conferência')
@@ -292,8 +301,17 @@ def whisper_segmentos(y, whisper_dir, threads, log, tmpdir):
     wav = os.path.join(tmpdir, 'voz16k.wav')
     sf.write(wav, y, SR, subtype='PCM_16')
     base = os.path.join(tmpdir, 'whisper')
-    rodar([exe, '-m', modelo, '-f', wav, '-l', 'auto', '-oj', '-of', base, '-t', str(threads),
-           '-np', '-ml', '60', '-sow', '-sns'], timeout=1800)
+    args = ['-m', modelo, '-f', wav, '-l', 'auto', '-oj', '-of', base, '-t', str(threads),
+            '-np', '-ml', '60', '-sow', '-sns']
+    onde = 'CPU'
+    if whisper_na_gpu(whisper_dir):
+        try:
+            rodar([_exe_whisper(os.path.join(whisper_dir, 'vulkan')), *args], timeout=1800)
+            onde = 'GPU'
+        except Exception as e:
+            log(f'Whisper na GPU falhou, usando a CPU: {str(e)[:200]}')
+    if onde == 'CPU':
+        rodar([exe, *args], timeout=1800)
     with open(base + '.json', encoding='utf-8', errors='replace') as f:
         d = json.load(f)
     act = atividade(y, 50)
@@ -325,7 +343,7 @@ def whisper_segmentos(y, whisper_dir, threads, log, tmpdir):
             os.remove(p)
         except OSError:
             pass
-    log(f"Whisper: {len(segs)} trechos (idioma {d.get('result', {}).get('language', '?')})")
+    log(f"Whisper ({onde}): {len(segs)} trechos (idioma {d.get('result', {}).get('language', '?')})")
     return segs
 
 

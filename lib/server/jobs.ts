@@ -12,8 +12,13 @@ import type { JobInfo } from '../shared/types';
 // ==========================================
 // FILA DE PROCESSAMENTO NO SERVIDOR
 // Antes quem disparava o processamento era a aba aberta no PC (fechou, parou).
-// Agora o servidor guarda a fila no banco e processa uma música por vez na GPU.
+// Agora o servidor guarda a fila no banco e processa até 2 músicas juntas, em esteira:
+// o motor tem travas por recurso (uma separação por vez na GPU, uma letra por vez na CPU),
+// então enquanto uma música faz a letra a próxima já baixa e separa.
+// Tudo roda com prioridade abaixo do normal: a música tocando vem primeiro.
 // ==========================================
+
+const MAX_JUNTOS = 2;
 
 export type Etapa = 'separar' | 'notas' | 'letra' | 'volume';
 
@@ -30,14 +35,16 @@ export interface ParamsBaixar {
 
 interface Worker {
   rodando: boolean;
-  atual: { id: string; proc: ChildProcess } | null;
+  /** jobs rodando agora (id -> processo) */
+  atuais: Map<string, { proc: ChildProcess; songId: string | null }>;
   timer: ReturnType<typeof setTimeout> | null;
   /** quando o timer foi marcado (timer velho = perdido numa recarga do servidor) */
   timerEm?: number;
   ultimoAviso: Map<string, number>;
 }
 const g = globalThis as unknown as { __dollokeWorker?: Worker };
-const W: Worker = g.__dollokeWorker ?? { rodando: false, atual: null, timer: null, ultimoAviso: new Map() };
+const W: Worker = g.__dollokeWorker ?? { rodando: false, atuais: new Map(), timer: null, ultimoAviso: new Map() };
+W.atuais ??= new Map(); // objeto antigo de antes desta versão (recarga do servidor)
 g.__dollokeWorker = W;
 
 function linhaParaJob(r: Record<string, unknown>): JobInfo {
@@ -116,9 +123,10 @@ function atualizar(id: string, patch: Partial<{ status: string; progresso: numbe
 export function cancelarJob(id: string): boolean {
   const job = obterJob(id);
   if (!job || (job.status !== 'fila' && job.status !== 'rodando')) return false;
-  if (W.atual?.id === id && W.atual.proc.pid) {
+  const rodando = W.atuais.get(id);
+  if (rodando?.proc.pid) {
     // mata o processo e os filhos (separação roda em outro Python)
-    spawn('taskkill', ['/PID', String(W.atual.proc.pid), '/T', '/F'], { windowsHide: true });
+    spawn('taskkill', ['/PID', String(rodando.proc.pid), '/T', '/F'], { windowsHide: true });
   }
   atualizar(id, { status: 'cancelado', etapa: 'Cancelado' }, true);
   if (job.filaId) finalizarItemFila(job.filaId, null, 'Processamento cancelado');
@@ -145,14 +153,15 @@ export function garantirWorker(): void {
     db().prepare("UPDATE jobs SET status = 'fila', etapa = 'Na fila (retomado)' WHERE status = 'rodando'").run();
   }
   // processo que já terminou mas ficou marcado (recarga do servidor no meio)
-  const p = W.atual?.proc;
-  if (p && (p.exitCode !== null || p.signalCode !== null)) W.atual = null;
+  for (const [id, a] of W.atuais) {
+    if (a.proc.exitCode !== null || a.proc.signalCode !== null) W.atuais.delete(id);
+  }
   // timer que nunca disparou (o módulo foi recarregado)
   if (W.timer && Date.now() - (W.timerEm ?? 0) > 5000) {
     clearTimeout(W.timer);
     W.timer = null;
   }
-  if (!W.atual && !W.timer) agendar(50);
+  if (W.atuais.size < MAX_JUNTOS && !W.timer) agendar(50);
 }
 
 function agendar(ms: number): void {
@@ -162,10 +171,16 @@ function agendar(ms: number): void {
 
 function proximo(): void {
   W.timer = null;
-  if (W.atual) return;
-  const r = db().prepare("SELECT * FROM jobs WHERE status = 'fila' ORDER BY criado_em ASC LIMIT 1").get();
-  if (!r) return;
-  executar(linhaParaJob(r), JSON.parse(String(r.params)));
+  while (W.atuais.size < MAX_JUNTOS) {
+    // o mais antigo da fila, sem pegar duas vezes a mesma música ao mesmo tempo
+    const ocupadas = new Set([...W.atuais.values()].map(a => a.songId).filter(Boolean));
+    const r = db()
+      .prepare("SELECT * FROM jobs WHERE status = 'fila' ORDER BY criado_em ASC LIMIT 20")
+      .all()
+      .find(l => !l.song_id || !ocupadas.has(String(l.song_id)));
+    if (!r) return;
+    executar(linhaParaJob(r), JSON.parse(String(r.params)));
+  }
 }
 
 function executar(job: JobInfo, params: Record<string, unknown>): void {
@@ -193,7 +208,7 @@ function executar(job: JobInfo, params: Record<string, unknown>): void {
     windowsHide: true,
     shell: false,
   });
-  W.atual = { id: job.id, proc };
+  W.atuais.set(job.id, { proc, songId: job.songId });
 
   let songId = job.songId;
   let fim = false;
@@ -223,7 +238,7 @@ function executar(job: JobInfo, params: Record<string, unknown>): void {
   });
 
   proc.on('close', code => {
-    W.atual = null;
+    W.atuais.delete(job.id);
     try {
       fs.unlinkSync(jobFile);
     } catch { /* ignora */ }

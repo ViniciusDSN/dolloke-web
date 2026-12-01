@@ -1,4 +1,5 @@
 """Utilidades do motor: eventos para o servidor, log, ffmpeg e arquivos."""
+import contextlib
 import json
 import os
 import re
@@ -78,6 +79,42 @@ def baixa_prioridade():
         k.SetPriorityClass(k.GetCurrentProcess(), 0x00004000)  # BELOW_NORMAL_PRIORITY_CLASS
     except Exception:
         pass
+
+
+@contextlib.contextmanager
+def trava(nome, data_dir, esperando=None):
+    """Um job por vez em cada recurso ('gpu' = separação, 'cpu' = notas e letra).
+    Vários jobs rodam juntos, mas cada um em uma etapa diferente (esteira)."""
+    pasta = os.path.join(data_dir, '.jobs')
+    os.makedirs(pasta, exist_ok=True)
+    f = open(os.path.join(pasta, nome + '.lock'), 'a+b')
+    pegou = avisou = False
+    try:
+        while not pegou:
+            try:
+                if os.name == 'nt':
+                    import msvcrt
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                pegou = True
+            except OSError:
+                if esperando and not avisou:
+                    esperando()
+                    avisou = True
+                time.sleep(0.5)
+        yield
+    finally:
+        if pegou and os.name == 'nt':
+            try:
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+        f.close()
 
 
 # ------------------------------------------------------------------

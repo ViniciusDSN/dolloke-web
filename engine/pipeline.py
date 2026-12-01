@@ -5,6 +5,7 @@ Protocolo: linhas '@@{json}' no stdout (progresso / fim / erro); log detalhado n
 e em biblioteca/<música>/processamento.log.
 """
 import collections
+import concurrent.futures
 import glob
 import os
 import re
@@ -24,6 +25,7 @@ if AQUI not in sys.path:
 from comum import (  # noqa: E402
     EXT_AUDIO, SEM_JANELA, Log, Progresso, achar, baixa_prioridade, decodificar, duracao, evento,
     ffmpeg, gravar_json, ler_config, ler_json, medir_lufs, mixar, para_mp3, para_wav, remover, substituir,
+    trava,
 )
 import letra as mod_letra  # noqa: E402
 import notas as mod_notas  # noqa: E402
@@ -168,6 +170,11 @@ def separar(entrada, saida, cfg, runner_dir, prog, log):
     os.makedirs(saida, exist_ok=True)
     disp, flags = flags_dispositivo(cfg, runner_dir)
     cmd = [py, script, '-m', cfg['modelo'], '-i', entrada, '-o', saida, *flags]
+    with trava('gpu', cfg['_dataDir'], lambda: prog('separar', 0, 'Esperando a placa de vídeo (outra música separando)')):
+        return _separar(cmd, saida, cfg, runner_dir, disp, prog, log)
+
+
+def _separar(cmd, saida, cfg, runner_dir, disp, prog, log):
     env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1')
     t0 = time.time()
     p = subprocess.Popen(cmd, cwd=runner_dir, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -209,15 +216,35 @@ def separar(entrada, saida, cfg, runner_dir, prog, log):
 
 def etapa_letra(y, texto, pasta, trab, cfg, prog, log):
     """Gera letra.json na pasta (se der). Devolve o resumo para o info.json."""
-    def whisper():
-        if not cfg.get('whisper', True):
-            return None
-        prog('letra', 0.5, 'Conferindo a letra (Whisper)')
+    def rodar_whisper():
         try:
+            if mod_letra.whisper_na_gpu(WHISPER_DIR):
+                # GPU é uma por vez: Whisper (Vulkan) junto com a separação (DirectML) trava os dois
+                with trava('gpu', cfg['_dataDir']):
+                    return mod_letra.whisper_segmentos(y, WHISPER_DIR, max(4, int(cfg.get('threads', 4)) + 2), log, trab)
             return mod_letra.whisper_segmentos(y, WHISPER_DIR, max(4, int(cfg.get('threads', 4)) + 2), log, trab)
         except Exception as e:
             log(f'Whisper falhou: {e}')
             return None
+
+    # O Whisper roda ao mesmo tempo que o alinhamento quando vai ser preciso com certeza
+    # (sem letra sincronizada) ou quando está na placa de vídeo (não disputa a CPU).
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    futuro = []
+
+    def iniciar_whisper():
+        if not futuro and cfg.get('whisper', True):
+            futuro.append(pool.submit(rodar_whisper))
+
+    def whisper():
+        if not cfg.get('whisper', True):
+            return None
+        prog('letra', 0.5, 'Conferindo a letra (Whisper)')
+        iniciar_whisper()
+        return futuro[0].result()
+
+    if not mod_letra.eh_lrc(texto or '') or mod_letra.whisper_na_gpu(WHISPER_DIR):
+        iniciar_whisper()
 
     t0 = time.time()
     try:
@@ -229,6 +256,8 @@ def etapa_letra(y, texto, pasta, trab, cfg, prog, log):
     except Exception as e:
         log(f'Alinhamento da letra falhou: {e}\n{traceback.format_exc(limit=3)}')
         return None
+    finally:
+        pool.shutdown(wait=True)
     if not res:
         log('Sem letra para alinhar')
         return None
@@ -285,28 +314,36 @@ def nova_musica(job, cfg):
         vocal_wav, inst_wav = separar(wav, os.path.join(trab, 'sep'), cfg, job['runnerDir'], prog, log)
         remover(wav)
 
-        prog('notas', 0, 'Gerando o gabarito de notas')
-        y = decodificar(vocal_wav, 16000)
-        gravar_json(os.path.join(trab, 'notas.json'), mod_notas.gerar_notas(y, log))
-
-        prog('letra', 0, 'Sincronizando a letra')
-        lrc = job.get('lrc') or ''
-        if lrc.strip():
-            nome = 'letra.lrc' if mod_letra.eh_lrc(lrc) else 'letra.txt'
-            with open(os.path.join(trab, nome), 'w', encoding='utf-8') as f:
-                f.write(lrc)
-        info_letra = etapa_letra(y, lrc, trab, trab, cfg, prog, log)
-
-        prog('final', 0, 'Finalizando')
+        # MP3, volume e capa (leves) rodam enquanto as notas e a letra são feitas
         inst_mp3 = os.path.join(trab, 'instrumental.mp3')
         voc_mp3 = os.path.join(trab, 'vocal.mp3')
-        para_mp3(inst_wav, inst_mp3, 192)
-        prog('final', 0.4, 'Finalizando')
-        para_mp3(vocal_wav, voc_mp3, 128, mono=True)
-        lufs = medir_lufs(inst_mp3)
         capa = os.path.join(trab, 'capa.jpg')
-        if not os.path.isfile(capa) and job.get('capaUrl'):
-            baixar_capa(job['capaUrl'], capa, log)
+
+        def finalizar_audio():
+            para_mp3(inst_wav, inst_mp3, 192)
+            para_mp3(vocal_wav, voc_mp3, 128, mono=True)
+            if not os.path.isfile(capa) and job.get('capaUrl'):
+                baixar_capa(job['capaUrl'], capa, log)
+            return medir_lufs(inst_mp3)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            audio = pool.submit(finalizar_audio)
+
+            with trava('cpu', data_dir, lambda: prog('notas', 0, 'Esperando a vez (outra música na letra)')):
+                prog('notas', 0, 'Gerando o gabarito de notas')
+                y = decodificar(vocal_wav, 16000)
+                gravar_json(os.path.join(trab, 'notas.json'), mod_notas.gerar_notas(y, log))
+
+                prog('letra', 0, 'Sincronizando a letra')
+                lrc = job.get('lrc') or ''
+                if lrc.strip():
+                    nome = 'letra.lrc' if mod_letra.eh_lrc(lrc) else 'letra.txt'
+                    with open(os.path.join(trab, nome), 'w', encoding='utf-8') as f:
+                        f.write(lrc)
+                info_letra = etapa_letra(y, lrc, trab, trab, cfg, prog, log)
+
+            prog('final', 0, 'Finalizando')
+            lufs = audio.result()
 
         # tudo para a pasta da música; os áudios por último (a música só fica "pronta" com eles)
         if info_letra is None and os.path.exists(os.path.join(destino, 'letra.json')):
@@ -425,17 +462,19 @@ def reprocessar(job, cfg):
                 log(f"Volume: {info['lufs']} LUFS")
             prog('volume', 1, 'Volume medido')
 
-        if 'notas' in etapas:
-            prog('notas', 0, 'Gerando o gabarito de notas')
-            gravar_json(os.path.join(pasta, 'notas.json'), mod_notas.gerar_notas(voz16(), log))
-            info['notasVersao'] = 2
+        if etapas & {'notas', 'letra'}:
+            with trava('cpu', data_dir, lambda: prog(min(etapas & {'notas', 'letra'}), 0, 'Esperando a vez (outra música na letra)')):
+                if 'notas' in etapas:
+                    prog('notas', 0, 'Gerando o gabarito de notas')
+                    gravar_json(os.path.join(pasta, 'notas.json'), mod_notas.gerar_notas(voz16(), log))
+                    info['notasVersao'] = 2
 
-        if 'letra' in etapas:
-            prog('letra', 0, 'Sincronizando a letra')
-            texto = ler_letra(pasta)
-            resumo = etapa_letra(voz16(), texto, pasta, trab, cfg, prog, log)
-            if resumo:
-                info['letra'] = resumo
+                if 'letra' in etapas:
+                    prog('letra', 0, 'Sincronizando a letra')
+                    texto = ler_letra(pasta)
+                    resumo = etapa_letra(voz16(), texto, pasta, trab, cfg, prog, log)
+                    if resumo:
+                        info['letra'] = resumo
 
         info['id'] = song_id
         gravar_json(os.path.join(pasta, 'info.json'), limpar(info))
@@ -461,6 +500,7 @@ def main():
         return 2
     baixa_prioridade()
     cfg = ler_config(job['dataDir'])
+    cfg['_dataDir'] = job['dataDir']
     try:
         if job.get('tipo') == 'baixar':
             nova_musica(job, cfg)

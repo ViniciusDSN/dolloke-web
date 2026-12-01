@@ -79,7 +79,7 @@ export default function SearchResults({
                       : 'bg-zinc-900 border-transparent hover:border-zinc-700'
                   }`}
                 >
-                  <img src={yt.thumbnail} className="w-16 h-11 md:w-20 md:h-14 object-cover rounded-lg md:rounded-xl shrink-0" />
+                  <img src={yt.thumbnail} alt="" loading="lazy" className="w-16 h-11 md:w-20 md:h-14 object-cover rounded-lg md:rounded-xl shrink-0" />
                   <div className="flex-1 min-w-0 flex flex-col justify-center">
                     <p className="text-xs md:text-sm font-bold line-clamp-1 text-zinc-200">{yt.title}</p>
                     <p className="text-[9px] md:text-[10px] text-zinc-500 mt-1 truncate">

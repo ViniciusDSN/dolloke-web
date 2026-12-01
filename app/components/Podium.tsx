@@ -1,13 +1,20 @@
 "use client";
 import React, { useState, useEffect } from 'react';
-import type { Jogador, FilaItem } from '../types';
+
+const CONFETE = Array.from({ length: 30 }, (_, i) => ({
+  left: `${Math.random() * 100}%`,
+  cor: ['#fbbf24', '#34d399', '#60a5fa', '#f472b6', '#a78bfa', '#fb923c'][i % 6],
+  dur: `${2 + Math.random() * 3}s`,
+  atraso: `${Math.random() * 0.5}s`,
+  giro: `rotate(${Math.random() * 360}deg)`,
+}));
+import type { Jogador, FilaItem, LeaderboardEntry } from '../types';
 import { Trophy, User, Music, Crown, Star } from 'lucide-react';
 
 interface PodiumProps {
   jogadores: Jogador[];
-  maxScore: number;
   isTV: boolean;
-  leaderboard?: any[];
+  leaderboard?: LeaderboardEntry[];
   fila?: FilaItem[];
 }
 
@@ -15,7 +22,12 @@ interface PodiumProps {
 const REVEAL_DELAY_INITIAL = 1500; // Espera antes de revelar o 3º
 const REVEAL_DELAY_STEP = 2500;    // Intervalo entre cada revelação
 
-export default function Podium({ jogadores, maxScore, isTV, leaderboard = [], fila = [] }: PodiumProps) {
+/** 8520 -> "8.520" */
+const pts = (n: number) => Math.round(n).toLocaleString('pt-BR');
+
+export default function Podium({ jogadores, isTV, leaderboard = [], fila = [] }: PodiumProps) {
+  // melhor pontuação já registrada (só o sistema novo, 0-10000)
+  const recordeAnterior = leaderboard.filter(e => e.v === 2).reduce((m, e) => Math.max(m, e.score), 0);
   const sortedPlayers = [...jogadores].sort((a, b) => b.score - a.score);
   const totalPlayers = sortedPlayers.length;
 
@@ -97,7 +109,6 @@ export default function Podium({ jogadores, maxScore, isTV, leaderboard = [], fi
 
   // Tela de revelação progressiva
   const allRevealed = revealedCount >= totalPlayers;
-  const winner = sortedPlayers[0];
 
   return (
     <div className={`w-full mx-auto flex flex-col items-center justify-center font-sans relative bg-zinc-950 rounded-[3rem] border border-zinc-800 shadow-2xl overflow-hidden ${isTV ? 'max-w-[98vw] h-[95vh] p-6' : 'max-w-[1600px] h-[85vh] p-8'}`}>
@@ -110,17 +121,17 @@ export default function Podium({ jogadores, maxScore, isTV, leaderboard = [], fi
       {/* Confetti effect (CSS only) */}
       {showConfetti && (
         <div className="absolute inset-0 pointer-events-none z-50 overflow-hidden">
-          {Array.from({ length: 30 }).map((_, i) => (
+          {CONFETE.map((c, i) => (
             <div
               key={i}
               className="absolute w-2 h-2 rounded-sm"
               style={{
-                left: `${Math.random() * 100}%`,
+                left: c.left,
                 top: '-10px',
-                backgroundColor: ['#fbbf24', '#34d399', '#60a5fa', '#f472b6', '#a78bfa', '#fb923c'][i % 6],
-                animation: `confetti-fall ${2 + Math.random() * 3}s ease-in forwards`,
-                animationDelay: `${Math.random() * 0.5}s`,
-                transform: `rotate(${Math.random() * 360}deg)`,
+                backgroundColor: c.cor,
+                animation: `confetti-fall ${c.dur} ease-in forwards`,
+                animationDelay: c.atraso,
+                transform: c.giro,
               }}
             />
           ))}
@@ -138,14 +149,12 @@ export default function Podium({ jogadores, maxScore, isTV, leaderboard = [], fi
           {allRevealed && totalPlayers >= 3 ? (
             <div className="flex gap-6 md:gap-12 items-end mb-6">
               {sortedPlayers.slice(0, 3).map((j, idx) => {
-                const percentage = maxScore > 0 ? Math.round((j.score / maxScore) * 100) : 0;
                 return (
                   <PodiumSlot
                     key={j.id}
                     jogador={j}
                     rank={idx}
-                    maxScore={maxScore}
-                    percentage={percentage}
+                    recorde={idx === 0 && j.score > recordeAnterior && j.score > 0}
                     isTV={isTV}
                     isWinner={idx === 0}
                   />
@@ -157,7 +166,6 @@ export default function Podium({ jogadores, maxScore, isTV, leaderboard = [], fi
             <div className="flex flex-col items-center gap-6">
               {revealOrder.slice(0, revealedCount).map((j, revIdx) => {
                 const actualRank = sortedPlayers.findIndex(p => p.id === j.id);
-                const percentage = maxScore > 0 ? Math.round((j.score / maxScore) * 100) : 0;
                 const isLatest = revIdx === revealedCount - 1;
                 const isFirst = actualRank === 0 && allRevealed;
 
@@ -178,8 +186,8 @@ export default function Podium({ jogadores, maxScore, isTV, leaderboard = [], fi
                     <div className={`w-14 h-14 rounded-full overflow-hidden border-2 bg-zinc-800 shrink-0 ${
                       actualRank === 0 ? 'border-amber-400' : actualRank === 1 ? 'border-zinc-300' : actualRank === 2 ? 'border-amber-700' : 'border-zinc-700'
                     }`}>
-                      {j.foto ? (
-                        <img src={j.foto} className="w-full h-full object-cover" alt={j.nome} />
+                      {j.fotoUrl ? (
+                        <img src={j.fotoUrl} className="w-full h-full object-cover" alt={j.nome} />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-zinc-500 bg-zinc-950">
                           <User className="w-6 h-6" />
@@ -189,11 +197,11 @@ export default function Podium({ jogadores, maxScore, isTV, leaderboard = [], fi
 
                     {/* Info */}
                     <div className="flex-1 min-w-0">
-                      <p className="font-black text-white text-sm md:text-base truncate">{j.nome}</p>
+                      <p className="font-black text-white text-sm md:text-base truncate">{j.nome}{isFirst && j.score > recordeAnterior && j.score > 0 && <span className="ml-2 text-[9px] font-black uppercase tracking-widest text-black bg-amber-400 px-2 py-0.5 rounded-full align-middle">Novo recorde!</span>}</p>
                       <div className="flex items-baseline gap-1.5 mt-0.5">
-                        <span className={`font-mono text-lg font-black ${actualRank === 0 ? 'text-amber-400' : 'text-zinc-400'}`}>{j.score}</span>
-                        <span className="text-zinc-600 font-bold text-xs">/ {maxScore}</span>
-                        <span className="text-zinc-550 text-[10px] font-bold">({percentage}%)</span>
+                        <span className={`font-mono text-lg font-black ${actualRank === 0 ? 'text-amber-400' : 'text-zinc-400'}`}>{pts(j.score)}</span>
+                        <span className="text-zinc-600 font-bold text-xs">pts</span>
+                        {j.pct != null && <span className="text-zinc-500 text-[10px] font-bold">({j.pct}% das notas)</span>}
                       </div>
                     </div>
                   </div>
@@ -218,15 +226,14 @@ export default function Podium({ jogadores, maxScore, isTV, leaderboard = [], fi
           {allRevealed && sortedPlayers.length > 3 && (
             <div className="mt-6 flex flex-col gap-2 w-full max-w-sm">
               {sortedPlayers.slice(3).map((j, idx) => {
-                const percentage = maxScore > 0 ? Math.round((j.score / maxScore) * 100) : 0;
                 return (
                   <div key={j.id} className="flex items-center gap-3 bg-zinc-900/40 border border-zinc-800/60 px-4 py-2.5 rounded-xl" style={{ animation: `slideInUp 0.5s ease-out ${0.3 + idx * 0.1}s backwards` }}>
                     <span className="text-[10px] font-mono text-zinc-500 w-5">#{idx + 4}</span>
                     <div className="w-8 h-8 rounded-full overflow-hidden border border-zinc-700 bg-zinc-800 shrink-0">
-                      {j.foto ? <img src={j.foto} className="w-full h-full object-cover" alt={j.nome} /> : <div className="w-full h-full flex items-center justify-center"><User className="w-3 h-3 text-zinc-600" /></div>}
+                      {j.fotoUrl ? <img src={j.fotoUrl} className="w-full h-full object-cover" alt={j.nome} /> : <div className="w-full h-full flex items-center justify-center"><User className="w-3 h-3 text-zinc-600" /></div>}
                     </div>
                     <span className="font-bold text-xs text-zinc-300 flex-1 truncate">{j.nome}</span>
-                    <span className="font-mono text-xs font-bold text-zinc-400">{j.score} <span className="text-zinc-600">({percentage}%)</span></span>
+                    <span className="font-mono text-xs font-bold text-zinc-400">{pts(j.score)} {j.pct != null && <span className="text-zinc-600">({j.pct}%)</span>}</span>
                   </div>
                 );
               })}
@@ -252,7 +259,7 @@ export default function Podium({ jogadores, maxScore, isTV, leaderboard = [], fi
                         </div>
                         <span className="font-bold text-xs text-zinc-200 truncate">{entry.nome}</span>
                       </div>
-                      <span className="font-mono text-[11px] font-black text-amber-400 shrink-0">{entry.score} pts</span>
+                      <span className="font-mono text-[11px] font-black text-amber-400 shrink-0">{entry.v === 2 ? `${pts(entry.score)} pts` : <span className="text-zinc-500" title="Pontuação do sistema antigo">{entry.score} (antigo)</span>}</span>
                     </div>
                   ))}
                 </div>
@@ -281,13 +288,12 @@ function getRankIcon(rankIdx: number) {
   return <span className="text-[10px] font-mono text-zinc-500 font-black">#{rankIdx + 1}</span>;
 }
 
-function PodiumSlot({ jogador, rank, maxScore, percentage, isTV, isWinner }: {
+function PodiumSlot({ jogador, rank, recorde }: {
   jogador: Jogador;
   rank: number;
-  maxScore: number;
-  percentage: number;
-  isTV: boolean;
-  isWinner: boolean;
+  recorde?: boolean;
+  isTV?: boolean;
+  isWinner?: boolean;
 }) {
   return (
     <div
@@ -300,14 +306,17 @@ function PodiumSlot({ jogador, rank, maxScore, percentage, isTV, isWinner }: {
          rank === 2 ? <Trophy className="w-10 h-10 md:w-12 md:h-12 text-amber-600 shrink-0" /> : null}
       </div>
       <div className={`rounded-full overflow-hidden border-[6px] bg-zinc-900 ${rank === 0 ? 'w-24 h-24 md:w-36 md:h-36 border-amber-400 shadow-[0_0_50px_rgba(251,191,36,0.25)]' : 'w-18 h-18 md:w-24 md:h-24'} ${rank === 1 ? 'border-zinc-300' : rank === 2 ? 'border-amber-700' : ''}`}>
-        {jogador.foto ? <img src={jogador.foto} className="w-full h-full object-cover" alt={jogador.nome} /> : <div className="w-full h-full flex items-center justify-center text-zinc-500 bg-zinc-950"><User className="w-8 h-8 md:w-12 md:h-12" /></div>}
+        {jogador.fotoUrl ? <img src={jogador.fotoUrl} className="w-full h-full object-cover" alt={jogador.nome} /> : <div className="w-full h-full flex items-center justify-center text-zinc-500 bg-zinc-950"><User className="w-8 h-8 md:w-12 md:h-12" /></div>}
       </div>
       <p className="mt-3 md:mt-5 font-bold text-white text-md md:text-xl truncate max-w-[150px] text-center leading-snug">{jogador.nome}</p>
       <div className="flex items-baseline gap-1 mt-1">
-        <p className={`font-mono text-xl md:text-2xl font-black leading-none ${rank === 0 ? 'text-amber-400' : 'text-zinc-400'}`}>{jogador.score}</p>
-        <p className="text-zinc-650 font-bold text-[10px] md:text-xs">/ {maxScore}</p>
+        <p className={`font-mono text-xl md:text-2xl font-black leading-none ${rank === 0 ? 'text-amber-400' : 'text-zinc-400'}`}>{pts(jogador.score)}</p>
+        <p className="text-zinc-600 font-bold text-[10px] md:text-xs">pts</p>
       </div>
-      <p className="text-zinc-550 text-[10px] font-bold mt-0.5">{percentage}%</p>
+      {jogador.pct != null && <p className="text-zinc-500 text-[10px] font-bold mt-0.5">{jogador.pct}% das notas</p>}
+      {recorde && (
+        <p className="mt-2 text-[10px] md:text-xs font-black uppercase tracking-widest text-black bg-amber-400 px-2.5 py-1 rounded-full animate-pulse">Novo recorde!</p>
+      )}
     </div>
   );
 }
@@ -329,8 +338,8 @@ function UpNextSection({ proximas, isTV }: { proximas: FilaItem[]; isTV: boolean
             className="flex gap-2.5 items-center px-3 py-2 bg-zinc-950/40 border border-zinc-850/30 rounded-2xl"
           >
             <span className="text-zinc-600 font-black text-[9px] w-4 text-center shrink-0">{idx + 1}</span>
-            {item.thumbnailUrl ? (
-              <img src={item.thumbnailUrl} className="w-7 h-7 rounded-lg object-cover shrink-0" alt="Capa" />
+            {item.capaUrl ? (
+              <img src={item.capaUrl} className="w-7 h-7 rounded-lg object-cover shrink-0" alt="Capa" />
             ) : (
               <div className="w-7 h-7 rounded-lg bg-zinc-800 flex items-center justify-center text-[8px] text-zinc-500 shrink-0">🎵</div>
             )}

@@ -1,67 +1,46 @@
 "use client";
 import React, { useEffect, useState } from 'react';
-import { useSSE } from '../hooks/useSSE';
-import { useModo } from '../hooks/useModo';
-import MicrofoneCelular from '../components/MicrofoneCelular';
 import { useRouter } from 'next/navigation';
+import { useLive } from '@/lib/client/live';
+import MicrofoneCelular from '../components/MicrofoneCelular';
 import type { MobilePlayer } from '../types';
 
+// ==========================================
+// TELA DO CANTOR NO CELULAR (durante a música e no resultado)
+// ==========================================
 export default function CantarPage() {
-  const [globalState, hasLoaded] = useSSE();
-  const [modo] = useModo();
+  const { state } = useLive();
   const router = useRouter();
-  const [mobilePlayer, setMobilePlayer] = useState<MobilePlayer | null>(null);
+  // undefined = ainda lendo o perfil do aparelho
+  const [jogador, setJogador] = useState<MobilePlayer | null | undefined>(undefined);
 
-  // Carrega o jogador registrado localmente
   useEffect(() => {
-    const saved = localStorage.getItem('mobilePlayer');
-    if (saved) {
-      try {
-        setMobilePlayer(JSON.parse(saved));
-      } catch (e) {
-        console.error("Erro ao carregar perfil do jogador local:", e);
-      }
+    try {
+      const s = localStorage.getItem('mobilePlayer');
+      setJogador(s ? (JSON.parse(s) as MobilePlayer) : null);
+    } catch {
+      setJogador(null);
     }
   }, []);
 
-  // Redireciona o usuário para a home caso a música não esteja tocando
-  // ou se ele não estiver registrado como jogador na partida atual
+  const tocando = state?.tocando ?? null;
+  const noServidor = jogador ? state?.jogadores.find(j => j.id === jogador.id) : undefined;
+  const valido = !!(tocando && tocando.fase !== 'lobby' && jogador && noServidor);
+
+  // sem música, ainda no lobby ou fora da partida: volta para a tela principal
   useEffect(() => {
-    if (!hasLoaded) return; // Aguarda o primeiro carregamento do estado via SSE / Polling
+    if (!state || jogador === undefined) return;
+    if (!valido) router.replace('/');
+  }, [state, jogador, valido, router]);
 
-    if (modo === 'celular') {
-      const isSongActive = globalState.tocando && globalState.tocando.fase !== 'lobby';
-      
-      if (!isSongActive) {
-        router.push('/');
-        return;
-      }
-
-      if (mobilePlayer) {
-        const isRegistered = globalState.jogadores?.some(j => j.id === mobilePlayer.id);
-        if (!isRegistered) {
-          router.push('/');
-        }
-      }
-    }
-  }, [hasLoaded, globalState.tocando, globalState.jogadores, mobilePlayer, modo, router]);
-
-  // Enquanto carrega os dados ou verifica perfil, renderiza um esqueleto
-  if (!hasLoaded || !globalState.tocando || !mobilePlayer) {
+  if (!state || !valido || !tocando || !jogador) {
     return (
       <div className="min-h-screen bg-[#09090b] flex flex-col items-center justify-center p-6 text-center text-zinc-500 font-sans">
         <div className="w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mb-4" />
-        <p className="font-bold text-sm">Carregando microfone...</p>
+        <p className="font-bold text-sm">Carregando...</p>
       </div>
     );
   }
 
-  return (
-    <MicrofoneCelular
-      tocando={globalState.tocando}
-      playerId={mobilePlayer.id}
-      jogador={mobilePlayer}
-      config={globalState.config}
-    />
-  );
+  return <MicrofoneCelular key={tocando.filaId} tocando={tocando} jogador={jogador} noServidor={noServidor} config={state.config} />;
 }

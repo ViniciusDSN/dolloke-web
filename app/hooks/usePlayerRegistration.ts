@@ -1,55 +1,121 @@
 "use client";
-import { useState, useRef, useCallback } from 'react';
-import type { Modo, MobilePlayer, AudioDevice, GlobalState } from '../types';
+import { useState, useRef, useCallback, useEffect } from 'react';
+import type { Modo, MobilePlayer, AudioDevice, LiveState } from '../types';
 import type { FilaActions } from './useFilaActions';
 
+const CHAVE_CELULAR = 'mobilePlayer';
+const CHAVE_PC = 'dolloke_cantores_pc';
+const LADO_FOTO = 256;
+
+function ler<T>(chave: string, padrao: T): T {
+  try {
+    const s = localStorage.getItem(chave);
+    return s ? (JSON.parse(s) as T) : padrao;
+  } catch {
+    return padrao;
+  }
+}
+
+function gravar(chave: string, v: unknown) {
+  try {
+    localStorage.setItem(chave, JSON.stringify(v));
+  } catch { /* armazenamento cheio/bloqueado */ }
+}
+
+/** Recorta o centro em quadrado e reduz para 256 px (JPEG ~20 KB) */
+function desenharQuadrado(fonte: CanvasImageSource, w: number, h: number): string | null {
+  const lado = Math.min(w, h);
+  if (!lado) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = LADO_FOTO;
+  canvas.height = LADO_FOTO;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(fonte, (w - lado) / 2, (h - lado) / 2, lado, lado, 0, 0, LADO_FOTO, LADO_FOTO);
+  return canvas.toDataURL('image/jpeg', 0.82);
+}
+
+/** Fotos antigas (tamanho da câmera) são reduzidas na primeira leitura */
+function reduzirFoto(dataUrl: string): Promise<string> {
+  if (dataUrl.length < 60_000) return Promise.resolve(dataUrl);
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => res(desenharQuadrado(img, img.naturalWidth, img.naturalHeight) ?? dataUrl);
+    img.onerror = () => res(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 /**
- * Hook para registro de jogadores.
- * Encapsula captura de foto, listagem de microfones e registro.
+ * Cadastro de cantores: celular (um perfil guardado no aparelho) e
+ * PC (vários cantores, cada um com seu microfone e canal).
  */
-export function usePlayerRegistration(
-  modo: Modo,
-  filaActions: FilaActions,
-  globalState: GlobalState,
-) {
+export function usePlayerRegistration(modo: Modo, filaActions: FilaActions, state: LiveState | null) {
   const [showReg, setShowReg] = useState(false);
   const [tempNome, setTempNome] = useState('');
   const [isCapturing, setIsCapturing] = useState(false);
   const [audioDevices, setAudioDevices] = useState<AudioDevice[]>([]);
   const [selectedMic, setSelectedMic] = useState('');
+  const [selectedCanal, setSelectedCanal] = useState<'mix' | 'L' | 'R'>('mix');
   const [localPlayers, setLocalPlayers] = useState<MobilePlayer[]>([]);
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
   const [editingPlayerFoto, setEditingPlayerFoto] = useState<string | null>(null);
-  const [mobilePlayer, setMobilePlayer] = useState<MobilePlayer | null>(() => {
-    if (typeof window === 'undefined') return null;
-    const saved = localStorage.getItem('mobilePlayer');
-    return saved ? JSON.parse(saved) : null;
-  });
-
+  const [mobilePlayer, setMobilePlayer] = useState<MobilePlayer | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const fase = state?.tocando?.fase;
+
+  // perfis guardados no aparelho
+  useEffect(() => {
+    const cel = ler<MobilePlayer | null>(CHAVE_CELULAR, null);
+    setMobilePlayer(cel);
+    if (cel?.foto && cel.foto.length >= 60_000) {
+      reduzirFoto(cel.foto).then(foto => {
+        const novo = { ...cel, foto };
+        setMobilePlayer(novo);
+        gravar(CHAVE_CELULAR, novo);
+      });
+    }
+    setLocalPlayers(ler<MobilePlayer[]>(CHAVE_PC, []));
+  }, []);
+
+  const salvarLocais = useCallback((lista: MobilePlayer[]) => {
+    setLocalPlayers(lista);
+    gravar(CHAVE_PC, lista);
+  }, []);
+
+  const listarMics = useCallback(async () => {
+    try {
+      // a permissão é necessária para os nomes dos aparelhos aparecerem
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach(t => t.stop());
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const entradas = devices
+        .filter(d => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications')
+        .map(d => ({ deviceId: d.deviceId, label: d.label }));
+      setAudioDevices(entradas);
+      return entradas;
+    } catch (err) {
+      console.error('Erro ao listar microfones', err);
+      return [];
+    }
+  }, []);
 
   const abrirRegistro = useCallback(async () => {
     setEditingPlayerId(null);
     setEditingPlayerFoto(null);
     setTempNome('');
+    setSelectedCanal('mix');
     setShowReg(true);
     if (modo === 'pc') {
-      try {
-        await navigator.mediaDevices.getUserMedia({ audio: true });
-        const devices = await navigator.mediaDevices.enumerateDevices();
-        const audioInputs = devices.filter(d => d.kind === 'audioinput');
-        setAudioDevices(audioInputs);
-        if (audioInputs.length > 0) setSelectedMic(audioInputs[0].deviceId);
-      } catch (err) {
-        console.error('Erro ao listar microfones', err);
-      }
+      const entradas = await listarMics();
+      if (entradas.length) setSelectedMic(m => m || entradas[0].deviceId);
     }
-  }, [modo]);
+  }, [modo, listarMics]);
 
   const tirarFoto = useCallback(async () => {
     setIsCapturing(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
       if (videoRef.current) videoRef.current.srcObject = stream;
     } catch {
       alert('Sem acesso à câmera!');
@@ -57,78 +123,73 @@ export function usePlayerRegistration(
     }
   }, []);
 
-  const registrarPlayer = useCallback((foto: string | null) => {
-    const fotoFinal = foto ?? editingPlayerFoto ?? null;
-    const p: MobilePlayer = {
-      id: editingPlayerId || Date.now().toString(),
-      nome: tempNome || 'Voz Misteriosa',
-      foto: fotoFinal,
-      deviceId: modo === 'pc' ? selectedMic : undefined,
-    };
+  const registrarPlayer = useCallback(
+    (foto: string | null) => {
+      const editando = editingPlayerId
+        ? (modo === 'pc' ? localPlayers.find(p => p.id === editingPlayerId) : mobilePlayer) ?? null
+        : null;
+      const p: MobilePlayer = {
+        id: editingPlayerId || `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+        nome: tempNome.trim() || editando?.nome || 'Voz Misteriosa',
+        foto: foto ?? editingPlayerFoto ?? null,
+        deviceId: modo === 'pc' ? selectedMic || undefined : undefined,
+        canal: modo === 'pc' ? selectedCanal : undefined,
+      };
 
-    if (modo === 'pc') {
-      if (editingPlayerId) {
-        setLocalPlayers(prev => prev.map(player => player.id === editingPlayerId ? p : player));
-        filaActions.send({ action: 'UPDATE_PLAYER', player: p });
+      if (modo === 'pc') {
+        salvarLocais(editingPlayerId ? localPlayers.map(x => (x.id === editingPlayerId ? p : x)) : [...localPlayers, p]);
+        const naPartida = state?.jogadores.some(j => j.id === p.id);
+        if (naPartida) filaActions.updatePlayer(p);
+        else if (fase === 'lobby') filaActions.joinLobby(p);
       } else {
-        setLocalPlayers(prev => [...prev, p]);
-        if (globalState.tocando?.fase === 'lobby') {
-          filaActions.joinLobby(p);
-        }
+        setMobilePlayer(p);
+        gravar(CHAVE_CELULAR, p);
+        const naPartida = state?.jogadores.some(j => j.id === p.id);
+        if (naPartida) filaActions.updatePlayer(p);
+        else if (fase === 'lobby') filaActions.joinLobby(p);
       }
-    } else {
-      setMobilePlayer(p);
-      localStorage.setItem('mobilePlayer', JSON.stringify(p));
-      if (globalState.tocando?.fase === 'lobby') {
-        if (editingPlayerId) {
-          filaActions.send({ action: 'UPDATE_PLAYER', player: p });
-        } else {
-          filaActions.joinLobby(p);
-        }
-      }
-    }
 
-    setShowReg(false);
-    setIsCapturing(false);
-    setTempNome('');
-    setEditingPlayerFoto(null);
-    setEditingPlayerId(null);
-  }, [tempNome, modo, selectedMic, editingPlayerId, editingPlayerFoto, globalState.tocando?.fase, filaActions]);
+      setShowReg(false);
+      setIsCapturing(false);
+      setTempNome('');
+      setEditingPlayerFoto(null);
+      setEditingPlayerId(null);
+    },
+    [tempNome, modo, selectedMic, selectedCanal, editingPlayerId, editingPlayerFoto, localPlayers, mobilePlayer, state, fase, filaActions, salvarLocais],
+  );
 
   const capturarCanvas = useCallback(() => {
-    const canvas = document.createElement('canvas');
-    if (videoRef.current) {
-      const video = videoRef.current;
-      const size = Math.min(video.videoWidth, video.videoHeight);
-      canvas.width = size;
-      canvas.height = size;
-      
-      const sx = (video.videoWidth - size) / 2;
-      const sy = (video.videoHeight - size) / 2;
-      
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(video, sx, sy, size, size, 0, 0, size, size);
-      }
-      
-      const data = canvas.toDataURL('image/jpeg', 0.8);
-      (video.srcObject as MediaStream)?.getTracks().forEach(t => t.stop());
-      registrarPlayer(data);
-    }
+    const video = videoRef.current;
+    if (!video) return;
+    const data = desenharQuadrado(video, video.videoWidth, video.videoHeight);
+    (video.srcObject as MediaStream | null)?.getTracks().forEach(t => t.stop());
+    registrarPlayer(data);
   }, [registrarPlayer]);
 
   const cancelarCamera = useCallback(() => {
     setIsCapturing(false);
-    (videoRef.current?.srcObject as MediaStream)?.getTracks().forEach(t => t.stop());
+    (videoRef.current?.srcObject as MediaStream | null)?.getTracks().forEach(t => t.stop());
   }, []);
 
-  const abrirEditarPerfil = useCallback((player: MobilePlayer | null) => {
-    if (!player) return;
-    setEditingPlayerId(player.id);
-    setEditingPlayerFoto(player.foto || null);
-    setTempNome(player.nome || '');
-    setShowReg(true);
-  }, []);
+  const abrirEditarPerfil = useCallback(
+    async (player: MobilePlayer | null) => {
+      if (!player) return;
+      setEditingPlayerId(player.id);
+      setEditingPlayerFoto(player.foto || null);
+      setTempNome(player.nome || '');
+      setSelectedCanal(player.canal ?? 'mix');
+      if (player.deviceId) setSelectedMic(player.deviceId);
+      setShowReg(true);
+      if (modo === 'pc') await listarMics();
+    },
+    [modo, listarMics],
+  );
+
+  /** Remove um cantor salvo neste PC */
+  const esquecerLocal = useCallback(
+    (id: string) => salvarLocais(localPlayers.filter(p => p.id !== id)),
+    [localPlayers, salvarLocais],
+  );
 
   return {
     showReg,
@@ -139,7 +200,10 @@ export function usePlayerRegistration(
     audioDevices,
     selectedMic,
     setSelectedMic,
+    selectedCanal,
+    setSelectedCanal,
     localPlayers,
+    esquecerLocal,
     mobilePlayer,
     editingPlayerId,
     editingPlayerFoto,

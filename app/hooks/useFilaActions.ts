@@ -1,109 +1,51 @@
 "use client";
-import { useCallback } from 'react';
-import { api } from '../utils/api';
-import type { FilaItem } from '../types';
+import { useMemo } from 'react';
+import { api } from '@/lib/client/api';
+import type { AppConfig, MobilePlayer } from '../types';
+
+type Resposta = { ok: boolean; erro?: string };
+
+/** Corpo de cantor enviado ao servidor (foto pequena em dataURL) */
+function corpoCantor(p: MobilePlayer) {
+  return { id: p.id, nome: p.nome, foto: p.foto, deviceId: p.deviceId, canal: p.canal ?? 'mix' };
+}
 
 /**
- * Hook para ações na fila de músicas.
- * Wrapper tipado sobre a API de fila.
+ * Ações na fila/partida. Todas passam pelo servidor, que avisa todos os aparelhos.
  */
 export function useFilaActions() {
-  const send = useCallback(async (body: Record<string, unknown>) => {
-    try {
-      await api.fila.send(body);
-    } catch (error) {
-      console.error('Erro de conexão:', error);
-    }
+  return useMemo(() => {
+    const send = async (body: Record<string, unknown>): Promise<Resposta> => {
+      try {
+        const r = await api.acao(body);
+        if (!r.ok && r.erro) console.warn('[Dolloke]', body.action, r.erro);
+        return r;
+      } catch (e) {
+        console.error('Erro de conexão:', e);
+        return { ok: false, erro: 'Sem conexão com o servidor' };
+      }
+    };
+    return {
+      send,
+      addSong: (songId: string) => send({ action: 'ADD_SONG', songId }),
+      removeFromQueue: (id: string) => send({ action: 'REMOVE', id }),
+      moveInQueue: (index: number, direction: number) => send({ action: 'MOVE', index, direction }),
+      shuffleQueue: () => send({ action: 'SHUFFLE' }),
+      /** abre o lobby da próxima música pronta (host = tela que vai tocar o som) */
+      play: (id?: string, host?: 'pc' | 'tv') => send({ action: 'PLAY', id, host }),
+      startSong: (host?: 'pc' | 'tv') => send({ action: 'START_SONG', host }),
+      finish: (completed = false, filaId?: string) => send({ action: 'FINISH', completed, filaId }),
+      cancel: () => send({ action: 'CANCEL' }),
+      setHostType: (type: 'pc' | 'tv') => send({ action: 'SET_HOST_TYPE', type }),
+      joinLobby: (p: MobilePlayer) => send({ action: 'JOIN_LOBBY', player: corpoCantor(p) }),
+      updatePlayer: (p: MobilePlayer) => send({ action: 'UPDATE_PLAYER', player: corpoCantor(p) }),
+      removePlayer: (playerId: string) => send({ action: 'REMOVE_PLAYER', playerId }),
+      setConfig: (config: Partial<AppConfig>) => send({ action: 'SET_CONFIG', ...config }),
+      togglePlay: () => send({ action: 'TOGGLE_PLAY' }),
+      seek: (pos: number) => send({ action: 'SEEK', pos }),
+      clearHistory: () => send({ action: 'CLEAR_HISTORY' }),
+    };
   }, []);
-
-  const addToQueue = useCallback((item: FilaItem) => {
-    return send({ action: 'ADD', item });
-  }, [send]);
-
-  const removeFromQueue = useCallback((id: string) => {
-    return send({ action: 'REMOVE', id });
-  }, [send]);
-
-  const moveInQueue = useCallback((index: number, direction: number) => {
-    return send({ action: 'MOVE', index, direction });
-  }, [send]);
-
-  const updateData = useCallback((id: string, data: Record<string, unknown>) => {
-    return send({ action: 'UPDATE_DATA', id, ...data });
-  }, [send]);
-
-  const play = useCallback((id: string) => {
-    return send({ action: 'PLAY', id });
-  }, [send]);
-
-  const finish = useCallback((completed: boolean = false) => {
-    return send({ action: 'FINISH', completed });
-  }, [send]);
-
-  const cancel = useCallback(() => {
-    return send({ action: 'CANCEL' });
-  }, [send]);
-
-  const setHostType = useCallback((type: 'pc' | 'tv') => {
-    return send({ action: 'SET_HOST_TYPE', type });
-  }, [send]);
-
-  const joinLobby = useCallback((player: { id: string; nome: string; foto: string | null; deviceId?: string }) => {
-    return send({ action: 'JOIN_LOBBY', player: { ...player } });
-  }, [send]);
-
-  const updatePlayer = useCallback((player: { id: string; nome: string; foto: string | null; deviceId?: string }) => {
-    return send({ action: 'UPDATE_PLAYER', player: { ...player } });
-  }, [send]);
-
-  const startSong = useCallback(() => {
-    return send({ action: 'START_SONG' });
-  }, [send]);
-
-  const addScore = useCallback((points: number, playerId: string) => {
-    return send({ action: 'ADD_SCORE', points, playerId });
-  }, [send]);
-
-  const setConfig = useCallback((config: Record<string, unknown>) => {
-    return send({ action: 'SET_CONFIG', ...config });
-  }, [send]);
-
-  const syncTime = useCallback((time: number, isPlaying: boolean) => {
-    return send({ action: 'SYNC_TIME', time, isPlaying });
-  }, [send]);
-
-  const togglePlay = useCallback(() => {
-    return send({ action: 'TOGGLE_PLAY' });
-  }, [send]);
-
-  const clearHistory = useCallback(() => {
-    return send({ action: 'CLEAR_HISTORY' });
-  }, [send]);
-
-  const shuffleQueue = useCallback(() => {
-    return send({ action: 'SHUFFLE' });
-  }, [send]);
-
-  return {
-    send,
-    addToQueue,
-    removeFromQueue,
-    moveInQueue,
-    updateData,
-    play,
-    finish,
-    cancel,
-    setHostType,
-    joinLobby,
-    updatePlayer,
-    startSong,
-    addScore,
-    setConfig,
-    syncTime,
-    togglePlay,
-    clearHistory,
-    shuffleQueue,
-  };
 }
 
 export type FilaActions = ReturnType<typeof useFilaActions>;

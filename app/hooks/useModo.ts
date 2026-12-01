@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from 'react';
 import type { Modo } from '../types';
+import { canal } from '@/lib/client/live';
 
 /**
  * Hook para gerenciar o modo de operação (celular/tv/pc).
@@ -21,6 +22,11 @@ export function useModo(): [Modo, (modo: Modo) => void] {
       setModo(isMobile ? 'celular' : 'pc');
     }
   }, []);
+
+  // o servidor fica sabendo quais telas de TV/PC estão abertas
+  useEffect(() => {
+    canal.definirModo(modo);
+  }, [modo]);
 
   const alterarModo = useCallback((novoModo: Modo) => {
     setModo(novoModo);

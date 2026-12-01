@@ -1,14 +1,16 @@
 "use client";
 import { useState, useCallback } from 'react';
-import { api } from '../utils/api';
-import type { YtResult, LrcResult, FilaItem } from '../types';
-import type { FilaActions } from './useFilaActions';
+import { api } from '@/lib/client/api';
+import type { YtResult, LrcResult } from '../types';
+
+/** "Artista - Topic" -> "Artista" */
+const limparCanal = (s: string) => s.replace(/\s*-\s*Topic$/i, '').trim();
 
 /**
- * Hook para busca de músicas (YouTube + LRC).
- * Encapsula busca, seleção de resultados e disparo de processamento.
+ * Busca de músicas (YouTube + letras do lrclib) e envio para processar.
+ * O processamento roda no servidor: pode fechar a aba que ele continua.
  */
-export function useSearch(filaActions: FilaActions, onDownloadStarted?: () => void) {
+export function useSearch(onDownloadStarted?: () => void) {
   const [ytResults, setYtResults] = useState<YtResult[]>([]);
   const [lrcResults, setLrcResults] = useState<LrcResult[]>([]);
   const [selectedYt, setSelectedYt] = useState<YtResult | null>(null);
@@ -17,42 +19,6 @@ export function useSearch(filaActions: FilaActions, onDownloadStarted?: () => vo
   const [searchDone, setSearchDone] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [manualLyrics, setManualLyrics] = useState('');
-
-  const search = useCallback(async (query: string) => {
-    if (!query) return;
-    setIsSearching(true);
-    setSearchDone(false);
-    setSelectedYt(null);
-    setSelectedLrc(null);
-
-    try {
-      const data = await api.search.query(query);
-      setYtResults(data.videos || []);
-      setLrcResults(data.lyrics || []);
-      setSearchDone(true);
-    } catch {
-      alert('Erro na busca.');
-    } finally {
-      setIsSearching(false);
-    }
-  }, []);
-
-  const dispararProcessamento = useCallback(async (letra: string, titulo: string) => {
-    if (!selectedYt) return;
-
-    const nova: FilaItem = {
-      id: Date.now().toString(),
-      titulo,
-      thumbnailUrl: selectedYt.thumbnail,
-      status: 'Na Fila de Download',
-      lrcText: letra,
-      ytUrl: selectedYt.url,
-    };
-
-    await filaActions.addToQueue(nova);
-    resetState();
-    if (onDownloadStarted) onDownloadStarted();
-  }, [selectedYt, filaActions, onDownloadStarted]);
 
   const resetState = useCallback(() => {
     setShowModal(false);
@@ -63,6 +29,56 @@ export function useSearch(filaActions: FilaActions, onDownloadStarted?: () => vo
     setLrcResults([]);
     setSearchDone(false);
   }, []);
+
+  const search = useCallback(async (query: string) => {
+    if (!query.trim()) return;
+    setIsSearching(true);
+    setSearchDone(false);
+    setSelectedYt(null);
+    setSelectedLrc(null);
+    try {
+      const data = await api.buscar(query.trim());
+      const videos = data.videos || [];
+      const letras = data.lyrics || [];
+      setYtResults(videos);
+      setLrcResults(letras);
+      // já deixa marcado o melhor de cada (o servidor ordena por relevância)
+      if (videos[0]) setSelectedYt(videos[0]);
+      if (letras[0]) setSelectedLrc(letras[0]);
+      setSearchDone(true);
+    } catch {
+      alert('Erro na busca.');
+    } finally {
+      setIsSearching(false);
+    }
+  }, []);
+
+  /** Manda o vídeo escolhido (com a letra) para a fila de processamento */
+  const dispararProcessamento = useCallback(
+    async (letra: string, titulo: string, artista?: string) => {
+      if (!selectedYt) return;
+      let r: { ok: boolean; erro?: string };
+      try {
+        r = await api.processar({
+          ytUrl: selectedYt.url,
+          titulo: titulo || selectedYt.title,
+          artista: artista || limparCanal(selectedYt.author) || undefined,
+          lrc: letra || undefined,
+          capaUrl: selectedYt.thumbnail || null,
+          duracao: selectedYt.seconds || undefined,
+        });
+      } catch {
+        r = { ok: false, erro: 'Sem conexão com o servidor' };
+      }
+      if (!r.ok) {
+        alert(r.erro || 'Não foi possível adicionar a música.');
+        return;
+      }
+      resetState();
+      onDownloadStarted?.();
+    },
+    [selectedYt, onDownloadStarted, resetState],
+  );
 
   return {
     ytResults,

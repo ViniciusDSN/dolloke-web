@@ -1,44 +1,25 @@
 "use client";
 import React from 'react';
-import type { Jogador, FilaItem, AppConfig } from '../types';
+import type { Jogador } from '../types';
+import { CORES_JOGADORES } from '@/lib/shared/constants';
 import { User } from 'lucide-react';
 
 interface LeftSidebarProps {
   jogadores: Jogador[];
   modo: string;
   onEncerrar: () => void;
-  tocando?: FilaItem | null;
-  isPlaying?: boolean;
-  maxScore?: number;
   isTV?: boolean;
-  config?: AppConfig;
+  /** texto pequeno sob o nome (ex.: "Cantando...") */
+  status?: string;
 }
 
 export default function LeftSidebar({
   jogadores = [],
   modo,
   onEncerrar,
-  tocando,
-  isPlaying = false,
-  maxScore = 0,
   isTV = false,
-  config,
+  status = 'Cantando...',
 }: LeftSidebarProps) {
-  // Paleta de cores vibrantes
-  const PALETA_CORES = [
-    '#ff6b00', // Laranja Elétrico
-    '#ff007f', // Magenta Neon
-    '#39ff14', // Verde Limão
-    '#00f0ff', // Ciano Glacial
-    '#ffb800', // Amarelo Ouro
-    '#b026ff', // Roxo Neon
-  ];
-
-  const getPlayerColor = (playerId: string, index: number) => {
-    const player = jogadores.find(p => p.id === playerId);
-    if (player?.color) return player.color;
-    return PALETA_CORES[index % PALETA_CORES.length];
-  };
 
   return (
     <div className={`bg-zinc-950 border border-zinc-800 rounded-2xl flex flex-col h-full shrink-0 p-4 select-none ${isTV ? 'w-56 2xl:w-60' : 'w-64'}`}>
@@ -72,7 +53,7 @@ export default function LeftSidebar({
 
         <div className="flex flex-col gap-3">
           {jogadores.map((j, idx) => {
-            const playerColor = getPlayerColor(j.id, idx);
+            const playerColor = j.cor || CORES_JOGADORES[idx % CORES_JOGADORES.length];
 
             return (
               <div 
@@ -84,8 +65,8 @@ export default function LeftSidebar({
                     className="w-10 h-10 rounded-full overflow-hidden border-2 bg-zinc-800"
                     style={{ borderColor: playerColor }}
                   >
-                    {j.foto ? (
-                      <img src={j.foto} className="w-full h-full object-cover" alt={j.nome} />
+                    {j.fotoUrl ? (
+                      <img src={j.fotoUrl} className="w-full h-full object-cover" alt={j.nome} />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center text-zinc-500 bg-zinc-900">
                         <User className="w-4 h-4" />
@@ -95,7 +76,7 @@ export default function LeftSidebar({
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="font-black text-[11px] truncate text-white leading-tight">{j.nome}</p>
-                  <p className="text-[9px] text-zinc-500 font-bold mt-0.5">Cantando...</p>
+                  <p className="text-[9px] text-zinc-500 font-bold mt-0.5">{status}</p>
                 </div>
                 {/* Indicador de cor do jogador */}
                 <div 

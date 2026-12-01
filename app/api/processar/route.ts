@@ -1,83 +1,65 @@
 import { NextResponse } from 'next/server';
-import { exec } from 'child_process';
-import fs from 'fs';
-import path from 'path';
-import { PATHS } from '../_shared/config';
+import { db } from '@/lib/server/db';
+import { acharPorYoutube } from '@/lib/server/library';
+import { enfileirarDownload } from '@/lib/server/jobs';
+import { slug, textoCurto, urlYoutube, numeroEntre } from '@/lib/server/safe';
+import { adicionarNaFila, atualizarItemFila, itemDaBiblioteca } from '@/lib/server/store';
 
-// Lock em memória para evitar processamento duplicado da mesma pasta
-const processandoAgora = new Set<string>();
+// Pede uma música nova: entra na fila do karaokê na hora (como "processando")
+// e o servidor baixa/separa em segundo plano, uma por vez.
+// Nada de linha de comando montada com texto do usuário (antes dava para injetar comando).
+
+export const dynamic = 'force-dynamic';
+
+function capaValida(v: unknown): string | null {
+  if (typeof v !== 'string' || v.length > 600) return null;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function POST(request: Request) {
+  let body: Record<string, unknown>;
   try {
-    const { ytUrl, lyrics, titulo } = await request.json();
-
-    if (!ytUrl || !titulo) {
-      return NextResponse.json({ error: 'Faltam dados (URL ou Título)' }, { status: 400 });
-    }
-
-    const nomePastaSeguro = titulo.replace(/[^a-zA-Z0-9]/g, '_');
-    const songDir = PATHS.songDir(nomePastaSeguro);
-
-    // Previne chamada duplicada para a mesma música
-    if (processandoAgora.has(nomePastaSeguro)) {
-      console.log(`[Dolloke] Processamento de "${titulo}" já em andamento. Ignorando chamada duplicada.`);
-      return NextResponse.json({ success: true, folder: nomePastaSeguro });
-    }
-    processandoAgora.add(nomePastaSeguro);
-
-    if (!fs.existsSync(songDir)) fs.mkdirSync(songDir, { recursive: true });
-
-    if (lyrics) {
-      fs.writeFileSync(path.join(songDir, 'letra.lrc'), lyrics, 'utf-8');
-    }
-
-    // Limpa erro anterior (para permitir retry)
-    const erroPath = PATHS.erroJson(nomePastaSeguro);
-    if (fs.existsSync(erroPath)) fs.unlinkSync(erroPath);
-
-    const logPath = path.join(songDir, 'python_debug.txt');
-
-    // Escapa a URL com ^ para o cmd.exe não interpretar & como operador
-    const urlSegura = ytUrl.replace(/&/g, '^&');
-    const comando = `set "PATH=${PATHS.VENV_SCRIPTS};%PATH%" && "${PATHS.PYTHON_EXE}" "${PATHS.PYTHON_SCRIPT}" "${urlSegura}" "${songDir}" > "${logPath}" 2>&1`;
-
-    exec(comando, { shell: 'cmd.exe' }, (error) => {
-      // Libera o lock ao finalizar (sucesso ou erro)
-      processandoAgora.delete(nomePastaSeguro);
-
-      if (error) {
-        console.error(`Falha no Python para "${titulo}". Código: ${error.code}. Veja: ${logPath}`);
-
-        // Antes de gravar erro, verifica se o processamento completou com sucesso
-        // (pode ter retornado código != 0 mas gerado os arquivos corretamente)
-        try {
-          const files = fs.existsSync(songDir)
-            ? fs.readdirSync(songDir).map(f => f.toLowerCase())
-            : [];
-          const audioExts = ['.wav', '.mp3', '.flac'];
-          const hasInstrumental = files.some(f => f.startsWith('instrumental') && audioExts.some(ext => f.endsWith(ext)));
-          const hasVocal = files.some(f => f.startsWith('vocal') && audioExts.some(ext => f.endsWith(ext)));
-          const hasNotas = files.includes('notas.json');
-
-          if (hasInstrumental && hasVocal && hasNotas) {
-            console.log(`Python retornou código ${error.code} para "${titulo}", mas os arquivos foram gerados com sucesso. Ignorando erro.`);
-            return;
-          }
-        } catch { /* silêncio — prossegue para gravar o erro */ }
-
-        try {
-          if (!fs.existsSync(erroPath)) {
-            fs.writeFileSync(erroPath, JSON.stringify({
-              erro: `O processo Python falhou (código ${error.code}). Verifique se o Python e o venv estão configurados corretamente.`,
-              timestamp: new Date().toISOString(),
-            }), 'utf-8');
-          }
-        } catch { /* silêncio */ }
-      }
-    });
-
-    return NextResponse.json({ success: true, folder: nomePastaSeguro });
+    body = await request.json();
   } catch {
-    return NextResponse.json({ error: 'Erro no servidor' }, { status: 500 });
+    return NextResponse.json({ ok: false, erro: 'JSON inválido' }, { status: 400 });
   }
+
+  const yt = urlYoutube(body.ytUrl);
+  if (!yt) return NextResponse.json({ ok: false, erro: 'Link do YouTube inválido' }, { status: 400 });
+  const titulo = textoCurto(body.titulo, 200);
+  if (!titulo) return NextResponse.json({ ok: false, erro: 'Falta o título' }, { status: 400 });
+  const artista = textoCurto(body.artista, 200) || undefined;
+  const lrc = typeof body.lrc === 'string' && body.lrc.length <= 200_000 ? body.lrc : undefined;
+  const capaUrl = capaValida(body.capaUrl);
+  const duracao = numeroEntre(body.duracao, 1, 60 * 60) ?? undefined;
+
+  // já existe na biblioteca? só coloca na fila
+  const existente = acharPorYoutube(yt.id);
+  if (existente?.pronto) {
+    const item = itemDaBiblioteca(existente.id);
+    if (item) {
+      adicionarNaFila(item);
+      return NextResponse.json({ ok: true, songId: existente.id, existente: true });
+    }
+  }
+
+  const songId = existente?.id ?? `${slug(titulo, 60) || 'musica'}_${yt.id}`;
+
+  // já está sendo processada? não duplica
+  const pend = db()
+    .prepare("SELECT id FROM jobs WHERE song_id = ? AND tipo = 'baixar' AND status IN ('fila','rodando')")
+    .get(songId);
+  if (pend) return NextResponse.json({ ok: true, songId, jobId: String(pend.id), duplicado: true });
+
+  const filaId = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  adicionarNaFila({ id: filaId, songId: null, titulo, artista, capaUrl, status: 'aguardando' });
+  const job = enfileirarDownload({ ytUrl: yt.url, ytId: yt.id, songId, titulo, artista, lrc, capaUrl, duracao }, filaId);
+  atualizarItemFila(filaId, { jobId: job.id });
+
+  return NextResponse.json({ ok: true, songId, jobId: job.id });
 }

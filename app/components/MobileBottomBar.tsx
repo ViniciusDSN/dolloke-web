@@ -1,11 +1,11 @@
 "use client";
 import React from 'react';
-import type { GlobalState, Modo, MobilePlayer } from '../types';
+import type { LiveState, Modo, MobilePlayer } from '../types';
 import type { FilaActions } from '../hooks/useFilaActions';
 import { Mic } from 'lucide-react';
 
 interface MobileBottomBarProps {
-  globalState: GlobalState;
+  state: LiveState | null;
   modo: Modo;
   mobilePlayer: MobilePlayer | null;
   filaActions: FilaActions;
@@ -16,7 +16,7 @@ interface MobileBottomBarProps {
 }
 
 export default function MobileBottomBar({
-  globalState,
+  state,
   modo,
   mobilePlayer,
   filaActions,
@@ -25,19 +25,24 @@ export default function MobileBottomBar({
   onAbrirLobby,
   canOpenLobby,
 }: MobileBottomBarProps) {
-  if (modo !== 'celular') return null;
+  if (modo !== 'celular' || !state) return null;
 
-  const isLobby = globalState.tocando?.fase === 'lobby';
-  const isInLobby = globalState.jogadores?.find(j => j.id === mobilePlayer?.id);
+  const tocando = state.tocando;
+  const isLobby = tocando?.fase === 'lobby';
+  const isInLobby = !!mobilePlayer && state.jogadores.some(j => j.id === mobilePlayer.id);
 
   return (
     <div className="fixed bottom-0 left-0 right-0 p-4 md:p-6 z-100 bg-linear-to-t from-black via-[#09090b] to-transparent pt-10 md:pt-12 pointer-events-none">
       <div className="pointer-events-auto max-w-md mx-auto w-full">
-        {!globalState.tocando ? (
+        {!tocando ? (
           <button
             onClick={onAbrirLobby}
             disabled={!canOpenLobby}
-            className={`w-full py-5 md:py-6 rounded-2xl md:rounded-3xl font-black text-lg md:text-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${canOpenLobby ? 'bg-emerald-500 text-black shadow-[0_10px_40px_rgba(16,185,129,0.35)] hover:scale-105' : 'bg-zinc-800 text-zinc-500 border border-zinc-700 cursor-not-allowed'}`}
+            className={`w-full py-5 md:py-6 rounded-2xl md:rounded-3xl font-black text-lg md:text-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+              canOpenLobby
+                ? 'bg-emerald-500 text-black shadow-[0_10px_40px_rgba(16,185,129,0.35)] hover:scale-105'
+                : 'bg-zinc-800 text-zinc-500 border border-zinc-700 cursor-not-allowed'
+            }`}
           >
             ABRIR LOBBY <Mic className="w-5 h-5" />
           </button>
@@ -68,14 +73,14 @@ export default function MobileBottomBar({
             {mobilePlayer && (
               <button
                 onClick={() => onEditarPerfil(mobilePlayer)}
-                className="w-full py-3 rounded-2xl font-bold text-xs bg-zinc-800 text-zinc-200 border border-zinc-700 hover:bg-zinc-700 transition-all cursor-pointer active:scale-95 text-center uppercase tracking-wider"
+                className="w-full py-3 rounded-2xl font-bold text-xs bg-zinc-800 text-zinc-200 border border-zinc-700 hover:bg-zinc-700 transition-all cursor-pointer active:scale-95 uppercase tracking-wider"
               >
                 Alterar Perfil
               </button>
             )}
             <button
               onClick={() => filaActions.cancel()}
-              className="w-full py-3.5 rounded-2xl font-bold text-xs bg-red-500/10 text-red-500 border border-red-500/20 hover:bg-red-500 hover:text-white transition-all cursor-pointer active:scale-95 text-center uppercase tracking-wider mt-1"
+              className="w-full py-3.5 rounded-2xl font-bold text-xs bg-red-500/10 text-red-500 border border-red-500/20 hover:bg-red-500 hover:text-white transition-all cursor-pointer active:scale-95 uppercase tracking-wider mt-1"
             >
               Cancelar Música
             </button>

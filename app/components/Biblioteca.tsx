@@ -2,8 +2,13 @@
 import React, { useState } from 'react';
 import type { BibliotecaItem, OrdemTipo, OrdemDirecao } from '../types';
 import type { FilaActions } from '../hooks/useFilaActions';
-import { api } from '../utils/api';
+import { api } from '@/lib/client/api';
 import { Music, Trophy } from 'lucide-react';
+import PainelMusica from './PainelMusica';
+import EditorSincronia from './EditorSincronia';
+
+const pts = (n: number) => Math.round(n).toLocaleString('pt-BR');
+const ROTULO_LETRA: Record<string, string> = { palavra: '', linha: 'letra por linha', texto: 'letra sem tempo', nenhuma: 'sem letra' };
 
 interface BibliotecaProps {
   items: BibliotecaItem[];
@@ -28,13 +33,15 @@ export default function Biblioteca({
 }: BibliotecaProps) {
   const [editingItem, setEditingItem] = useState<BibliotecaItem | null>(null);
   const [tempTitle, setTempTitle] = useState('');
+  const [tempArtista, setTempArtista] = useState('');
+  const [editorAberto, setEditorAberto] = useState<BibliotecaItem | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [editingLeaderboardIndex, setEditingLeaderboardIndex] = useState<number | null>(null);
   const [tempLeaderboardName, setTempLeaderboardName] = useState('');
 
-  const handleAddToQueue = (item: BibliotecaItem) => {
-    const nova = { ...item, id: Date.now().toString(), folder: item.id, status: 'pronto' };
-    filaActions.addToQueue(nova);
+  const handleAddToQueue = async (item: BibliotecaItem) => {
+    const r = await filaActions.addSong(item.id);
+    if (!r.ok && r.erro) alert(r.erro);
   };
 
   return (
@@ -88,8 +95,8 @@ export default function Biblioteca({
             className="group flex items-center justify-between p-3 md:p-4 bg-[#121214] hover:bg-[#18181b] rounded-xl md:rounded-2xl transition-colors border border-zinc-800/50 hover:border-zinc-700 cursor-default"
           >
             <div className="flex items-center gap-3 md:gap-4 min-w-0 flex-1">
-              {item.thumbnailUrl ? (
-                <img src={item.thumbnailUrl} className="w-12 h-12 md:w-14 md:h-14 rounded-lg md:rounded-xl object-cover shadow-sm shrink-0" />
+              {item.capaUrl ? (
+                <img src={item.capaUrl} loading="lazy" alt="" className="w-12 h-12 md:w-14 md:h-14 rounded-lg md:rounded-xl object-cover shadow-sm shrink-0" />
               ) : (
                 <div className="w-12 h-12 md:w-14 md:h-14 bg-zinc-800 rounded-lg md:rounded-xl flex items-center justify-center shrink-0">
                   <Music className="w-5 h-5 text-zinc-500" />
@@ -97,11 +104,19 @@ export default function Biblioteca({
               )}
               <div className="flex flex-col min-w-0">
                 <p className="font-bold text-sm md:text-base text-zinc-200 truncate leading-snug">{item.titulo}</p>
-                {item.leaderboard && item.leaderboard.length > 0 && (
-                  <p className="text-[10px] text-amber-500 font-black tracking-wider uppercase mt-0.5 leading-none flex items-center gap-1">
-                    <Trophy className="w-3 h-3 shrink-0" /> Recorde: {item.leaderboard[0].nome} ({item.leaderboard[0].score} pts)
-                  </p>
-                )}
+                {item.artista && <p className="text-[11px] text-zinc-500 font-bold truncate leading-snug">{item.artista}</p>}
+                <div className="flex items-center gap-2 mt-0.5 min-w-0">
+                  {item.leaderboard.length > 0 && (
+                    <p className="text-[10px] text-amber-500 font-black tracking-wider uppercase leading-none flex items-center gap-1 truncate">
+                      <Trophy className="w-3 h-3 shrink-0" /> {item.leaderboard[0].nome} ({item.leaderboard[0].v === 2 ? `${pts(item.leaderboard[0].score)} pts` : `${item.leaderboard[0].score}, antigo`})
+                    </p>
+                  )}
+                  {(ROTULO_LETRA[item.letra] || item.letraStatus === 'suspeita') && (
+                    <span className={`text-[9px] font-black uppercase tracking-wider shrink-0 ${item.letraStatus === 'suspeita' ? 'text-amber-400' : 'text-zinc-600'}`}>
+                      {item.letraStatus === 'suspeita' ? '⚠ conferir letra' : ROTULO_LETRA[item.letra]}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -111,6 +126,7 @@ export default function Biblioteca({
                 onClick={() => {
                   setEditingItem(item);
                   setTempTitle(item.titulo);
+                  setTempArtista(item.artista || '');
                   setShowDeleteConfirm(false);
                   setEditingLeaderboardIndex(null);
                   setTempLeaderboardName('');
@@ -138,7 +154,7 @@ export default function Biblioteca({
       {/* Modal de Edição da Música */}
       {editingItem && (
         <div className="fixed inset-0 z-999 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm transition-opacity">
-          <div className="bg-zinc-900 border border-zinc-800 rounded-3xl w-full max-w-md p-6 shadow-2xl relative overflow-hidden">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-3xl w-full max-w-md p-6 shadow-2xl relative overflow-hidden max-h-[92vh] overflow-y-auto custom-scrollbar">
             <h3 className="text-lg font-black text-white mb-4">Editar Música</h3>
             
             <div className="flex flex-col gap-4">
@@ -152,6 +168,19 @@ export default function Biblioteca({
                   placeholder="Nome da música"
                 />
               </div>
+
+              <div>
+                <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2">Artista</label>
+                <input
+                  type="text"
+                  value={tempArtista}
+                  onChange={e => setTempArtista(e.target.value)}
+                  className="w-full bg-zinc-950 border border-zinc-800 focus:border-emerald-500 text-white rounded-xl px-4 py-3 text-sm focus:outline-none transition-all"
+                  placeholder="Quem canta"
+                />
+              </div>
+
+              <PainelMusica item={editingItem} onAbrirEditor={() => setEditorAberto(editingItem)} />
 
               {/* Gerenciamento de Ranking / Leaderboard */}
               <div className="border-t border-zinc-800/80 pt-4 mt-2">
@@ -175,7 +204,7 @@ export default function Biblioteca({
                             ) : (
                               <span className="text-xs font-black text-zinc-200 truncate">{entry.nome}</span>
                             )}
-                            <span className="text-[9px] font-mono text-zinc-500 mt-0.5">{entry.score} pts</span>
+                            <span className="text-[9px] font-mono text-zinc-500 mt-0.5">{entry.v === 2 ? `${pts(entry.score)} pts` : `${entry.score} (sistema antigo)`}</span>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {isEditingThis ? (
@@ -189,7 +218,7 @@ export default function Biblioteca({
                                       idx === index ? { ...e, nome: tempLeaderboardName.trim() } : e
                                     );
 
-                                    api.biblioteca.updateLeaderboard(editingItem.id, updated).then(res => {
+                                    api.biblioteca.ranking(editingItem.id, updated).then(res => {
                                       if (res.success) {
                                         setEditingItem({ ...editingItem, leaderboard: updated });
                                         setEditingLeaderboardIndex(null);
@@ -243,7 +272,7 @@ export default function Biblioteca({
                                     if (!confirm(`Remover permanentemente a pontuação de ${entry.nome}?`)) return;
                                     const updated = editingItem.leaderboard!.filter((_, idx) => idx !== index);
 
-                                    api.biblioteca.updateLeaderboard(editingItem.id, updated).then(res => {
+                                    api.biblioteca.ranking(editingItem.id, updated).then(res => {
                                       if (res.success) {
                                         setEditingItem({ ...editingItem, leaderboard: updated });
                                         onRefresh();
@@ -286,7 +315,7 @@ export default function Biblioteca({
                     onClick={async () => {
                       if (!tempTitle.trim()) return alert('O título não pode ser vazio!');
                       try {
-                        const res = await api.biblioteca.edit(editingItem.id, tempTitle.trim());
+                        const res = await api.biblioteca.editar(editingItem.id, tempTitle.trim(), tempArtista.trim());
                         if (res.success) {
                           onRefresh();
                           setEditingItem(null);
@@ -325,7 +354,7 @@ export default function Biblioteca({
                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                 </svg>
                 <h4 className="text-white font-black text-md mb-2">Excluir música permanentemente?</h4>
-                <p className="text-xs text-zinc-400 mb-6 leading-relaxed max-w-[280px]">Esta ação não pode ser desfeita. Todos os arquivos físicos e notas do robô serão excluídos do disco local.</p>
+                <p className="text-xs text-zinc-400 mb-6 leading-relaxed max-w-[280px]">A pasta da música vai para a lixeira do Dolloke (UVR\lixeira) e some da biblioteca.</p>
                 <div className="flex gap-3 w-full">
                   <button
                     onClick={() => setShowDeleteConfirm(false)}
@@ -336,7 +365,7 @@ export default function Biblioteca({
                   <button
                     onClick={async () => {
                       try {
-                        const res = await api.biblioteca.delete(editingItem.id);
+                        const res = await api.biblioteca.apagar(editingItem.id);
                         if (res.success) {
                           onRefresh();
                           setEditingItem(null);
@@ -359,6 +388,9 @@ export default function Biblioteca({
             )}
           </div>
         </div>
+      )}
+      {editorAberto && (
+        <EditorSincronia songId={editorAberto.id} titulo={editorAberto.titulo} onClose={() => setEditorAberto(null)} onSalvo={onRefresh} />
       )}
     </section>
   );

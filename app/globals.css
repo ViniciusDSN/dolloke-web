@@ -259,3 +259,22 @@ input[type="range"]::-webkit-slider-runnable-track {
 .countdown-step {
   animation: countdownStep 1s cubic-bezier(0.25, 1, 0.5, 1) forwards;
 }
+/* ==========================================
+   LETRA PALAVRA POR PALAVRA
+   --p vai de 0 a 1 enquanto a palavra é cantada (atualizado direto no elemento,
+   sem React a cada quadro: leve até em TV fraca)
+   ========================================== */
+.palavra {
+  --p: 0;
+  background-image: linear-gradient(90deg, var(--cor-wipe, #34d399) calc(var(--p) * 100%), #ffffff calc(var(--p) * 100%));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+.palavra-cantada {
+  -webkit-text-fill-color: var(--cor-wipe, #34d399);
+  color: var(--cor-wipe, #34d399);
+  background-image: none;
+}

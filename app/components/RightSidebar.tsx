@@ -4,7 +4,7 @@ import type { FilaItem } from '../types';
 
 interface RightSidebarProps {
   fila: FilaItem[];
-  tocando?: FilaItem | null;
+  tocando?: { titulo: string; capaUrl: string | null } | null;
   isPlaying?: boolean;
   isTV?: boolean;
 }
@@ -31,8 +31,8 @@ export default function RightSidebar({ fila = [], tocando, isPlaying = false, is
           <div className="relative w-40 h-24 flex items-center justify-start overflow-hidden">
             {/* Capa (Sleeve/Caixa) */}
             <div className="relative w-24 h-24 rounded-xl overflow-hidden border border-zinc-800 shadow-xl z-10 bg-zinc-900/90 shrink-0">
-              {tocando.thumbnailUrl ? (
-                <img src={tocando.thumbnailUrl} className="w-full h-full object-cover" alt="Capa" />
+              {tocando.capaUrl ? (
+                <img src={tocando.capaUrl} className="w-full h-full object-cover" alt="Capa" />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-zinc-650 bg-zinc-950 font-bold text-[10px]">NO COVER</div>
               )}
@@ -48,8 +48,8 @@ export default function RightSidebar({ fila = [], tocando, isPlaying = false, is
               <div className="absolute inset-8 rounded-full border border-zinc-800/20 opacity-30"></div>
               {/* Selo Central */}
               <div className="w-8 h-8 rounded-full bg-zinc-800 border border-zinc-950 overflow-hidden shrink-0 flex items-center justify-center">
-                {tocando.thumbnailUrl ? (
-                  <img src={tocando.thumbnailUrl} className="w-full h-full object-cover rounded-full" alt="Label" />
+                {tocando.capaUrl ? (
+                  <img src={tocando.capaUrl} className="w-full h-full object-cover rounded-full" alt="Label" />
                 ) : (
                   <div className="w-full h-full bg-zinc-900 rounded-full"></div>
                 )}
@@ -89,8 +89,8 @@ export default function RightSidebar({ fila = [], tocando, isPlaying = false, is
             className="flex gap-2 items-center p-1.5 bg-zinc-900/30 border border-zinc-900/80 rounded-xl hover:border-zinc-800 transition-all min-w-0"
           >
             <span className="text-zinc-600 font-black text-[9px] w-4 text-center shrink-0">{idx + 1}</span>
-            {item.thumbnailUrl ? (
-              <img src={item.thumbnailUrl} className="w-6 h-6 rounded-md object-cover shrink-0" alt="Capa" />
+            {item.capaUrl ? (
+              <img src={item.capaUrl} className="w-6 h-6 rounded-md object-cover shrink-0" alt="Capa" />
             ) : (
               <div className="w-6 h-6 rounded bg-zinc-800 flex items-center justify-center text-[8px] text-zinc-500 shrink-0">🎵</div>
             )}

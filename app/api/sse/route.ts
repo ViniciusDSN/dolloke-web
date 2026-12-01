@@ -1,72 +1,83 @@
-import fs from 'fs';
-import { PATHS } from '../_shared/config';
-import { liveEmitter } from '../_shared/liveState';
+import { hub } from '@/lib/server/events';
+import { getState, registrarTela } from '@/lib/server/store';
+import { garantirWorker, listarJobs } from '@/lib/server/jobs';
+
+// Canal ao vivo (Server-Sent Events). Cada tipo de evento vai separado para o
+// aparelho só reagir ao que interessa: a afinação ao vivo não redesenha a fila etc.
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
+  garantirWorker();
+  const enc = new TextEncoder();
+  let fechar: () => void = () => {};
+  // TV/PC avisam quem são: um pedido do celular escolhe uma tela que está aberta para tocar o som
+  const modo = new URL(req.url).searchParams.get('modo');
+  let fechado = false;
+
   const stream = new ReadableStream({
     start(controller) {
-      let lastContent = '';
-      let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-      const sendState = () => {
+      const enviar = (evento: string, dados: unknown) => {
         try {
-          if (!fs.existsSync(PATHS.STATE_FILE)) return;
-
-          const data = fs.readFileSync(PATHS.STATE_FILE, 'utf-8');
-          if (data === lastContent) return;
-
-          try {
-            const parsed = JSON.parse(data);
-            const singleLine = JSON.stringify(parsed);
-            lastContent = data;
-            controller.enqueue(new TextEncoder().encode(`data: ${singleLine}\n\n`));
-          } catch { /* JSON inválido — ignora */ }
-        } catch { /* Erro de IO — ignora */ }
+          controller.enqueue(enc.encode(`event: ${evento}\ndata: ${JSON.stringify(dados)}\n\n`));
+        } catch {
+          fechar();
+        }
       };
 
-      // Envia o estado inicial imediatamente
-      sendState();
+      registrarTela(modo, 1);
+      enviar('state', getState());
+      enviar('jobs', listarJobs());
 
-      // Debounce: agrupa mudanças rápidas e envia no máximo 1x a cada 200ms
-      const debouncedSend = () => {
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(sendState, 200);
+      const onState = (s: unknown) => enviar('state', s);
+      const onAnchor = (a: unknown) => enviar('anchor', a);
+      const onPitch = (p: unknown) => enviar('pitch', p);
+      const onJob = (j: unknown) => enviar('job', j);
+      const onLibrary = () => enviar('library', {});
+      const onHistory = () => enviar('history', {});
+      hub.on('state', onState);
+      hub.on('anchor', onAnchor);
+      hub.on('pitch', onPitch);
+      hub.on('job', onJob);
+      hub.on('library', onLibrary);
+      hub.on('history', onHistory);
+
+      // comentário a cada 15 s mantém a conexão viva em proxies/túneis
+      const ping = setInterval(() => {
+        try {
+          controller.enqueue(enc.encode(': ping\n\n'));
+        } catch {
+          fechar();
+        }
+      }, 15000);
+
+      fechar = () => {
+        if (fechado) return;
+        fechado = true;
+        registrarTela(modo, -1);
+        clearInterval(ping);
+        hub.off('state', onState);
+        hub.off('anchor', onAnchor);
+        hub.off('pitch', onPitch);
+        hub.off('job', onJob);
+        hub.off('library', onLibrary);
+        hub.off('history', onHistory);
+        try {
+          controller.close();
+        } catch { /* já fechado */ }
       };
-
-      // fs.watch é event-based (muito mais leve que fs.watchFile com polling)
-      let watcher: fs.FSWatcher | null = null;
-      try {
-        watcher = fs.watch(PATHS.STATE_FILE, { persistent: false }, () => {
-          debouncedSend();
-        });
-      } catch {
-        // Fallback se fs.watch não funcionar (ex: rede compartilhada)
-      }
-
-      // Fallback de polling longo como último recurso
-      const fallbackInterval = setInterval(sendState, 5000);
-
-      // Notificação instantânea via EventEmitter (disparado pelo POST da fila)
-      const handleStateChange = () => { debouncedSend(); };
-      liveEmitter.on('state-change', handleStateChange);
-
-      req.signal.addEventListener('abort', () => {
-        if (watcher) watcher.close();
-        if (debounceTimer) clearTimeout(debounceTimer);
-        clearInterval(fallbackInterval);
-        liveEmitter.off('state-change', handleStateChange);
-      });
+      req.signal.addEventListener('abort', () => fechar());
+    },
+    cancel() {
+      fechar();
     },
   });
 
   return new Response(stream, {
     headers: {
-      'Content-Type': 'text/event-stream',
+      'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
-      'Connection': 'keep-alive',
-      'Access-Control-Allow-Origin': '*',
+      Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     },
   });

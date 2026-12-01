@@ -206,8 +206,38 @@ def _separar(cmd, saida, cfg, runner_dir, disp, prog, log):
             vocal = os.path.join(saida, f)
     if not (vocal and inst):
         raise RuntimeError('A separação não gerou voz e instrumental: ' + ' | '.join(list(fim)[-3:]))
+    if _parece_trocado(vocal, inst):
+        log('Separação: o modelo rotulou voz e instrumental trocados; corrigido')
+        vocal, inst = inst, vocal
     log(f"Separação: {time.time() - t0:.0f}s ({cfg['modelo']}, {disp})")
     return vocal, inst
+
+
+def _graves(caminho):
+    """Fração da energia entre 30 e 150 Hz (baixo e bumbo) num trecho de até 60 s."""
+    import numpy as np
+    import soundfile as sf
+    info = sf.info(caminho)
+    ini = int(min(30.0, max(0.0, info.duration - 60.0)) * info.samplerate)
+    y, sr = sf.read(caminho, dtype='float32', start=ini, frames=int(60 * info.samplerate))
+    if y.ndim == 2:
+        y = y.mean(axis=1)
+    if len(y) < sr:
+        return None
+    S = np.abs(np.fft.rfft(y)) ** 2
+    fr = np.fft.rfftfreq(len(y), 1 / sr)
+    total = S[fr > 30].sum()
+    return float(S[(fr > 30) & (fr < 150)].sum() / total) if total > 0 else None
+
+
+def _parece_trocado(vocal, inst):
+    """Alguns modelos (ex.: Inst HQ 4/5) saem com os nomes invertidos. A voz quase não tem graves;
+    o instrumental tem baixo e bumbo. Só troca quando a diferença é gritante."""
+    try:
+        gv, gi = _graves(vocal), _graves(inst)
+    except Exception:
+        return False
+    return gv is not None and gi is not None and gv > 0.1 and gi < 0.02
 
 
 # ------------------------------------------------------------------

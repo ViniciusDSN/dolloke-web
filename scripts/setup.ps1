@@ -1,4 +1,4 @@
-# Dolloke - instalação / atualização no Windows
+﻿# Dolloke - instalação / atualização no Windows
 # Uso: powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
 # Pode rodar de novo quando quiser: só instala o que falta (e atualiza o yt-dlp).
 $ErrorActionPreference = 'Stop'
@@ -97,30 +97,8 @@ Rodar $mpy @('-m', 'pip', 'install', '-q', 'librosa==1.0.1', 'numpy==2.3.5', 'sc
 Rodar $mpy @('-m', 'pip', 'install', '-q', '-U', 'yt-dlp', 'yt-dlp-ejs')
 
 # ------------------------------------------------------------------
-Passo 'Whisper (whisper.cpp + modelo large-v3-turbo)'
-New-Item -ItemType Directory -Force $Whisper | Out-Null
-if (-not (Test-Path (Join-Path $Whisper 'whisper-cli.exe'))) {
-  $rel = Invoke-RestMethod 'https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest' -Headers @{ 'User-Agent' = 'dolloke-setup' }
-  $asset = $rel.assets | Where-Object { $_.name -eq 'whisper-blas-bin-x64.zip' } | Select-Object -First 1
-  if (-not $asset) { $asset = $rel.assets | Where-Object { $_.name -eq 'whisper-bin-x64.zip' } | Select-Object -First 1 }
-  if (-not $asset) { throw 'Não achei o whisper.cpp para Windows na última versão do GitHub.' }
-  $tmp = Join-Path $env:TEMP ('dolloke-whisper-' + [guid]::NewGuid().ToString('N'))
-  New-Item -ItemType Directory -Force $tmp | Out-Null
-  try {
-    $zip = Join-Path $tmp 'whisper.zip'
-    Invoke-WebRequest $asset.browser_download_url -OutFile $zip -UseBasicParsing
-    Expand-Archive $zip (Join-Path $tmp 'x') -Force
-    $cli = Get-ChildItem (Join-Path $tmp 'x') -Recurse -Filter 'whisper-cli.exe' | Select-Object -First 1
-    if (-not $cli) { throw 'O zip do whisper.cpp não tem whisper-cli.exe.' }
-    Copy-Item (Join-Path $cli.DirectoryName '*') $Whisper -Recurse -Force
-  } finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
-}
-$modelo = Join-Path $Whisper 'ggml-large-v3-turbo-q5_0.bin'
-if (-not (Test-Path $modelo)) {
-  Write-Host '   baixando o modelo (~570 MB)...'
-  Invoke-WebRequest 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin' -OutFile "$modelo.part" -UseBasicParsing
-  Move-Item "$modelo.part" $modelo -Force
-}
+Passo 'Whisper (whisper.cpp + modelo large-v3-turbo; na placa de vídeo quando der)'
+& (Join-Path $PSScriptRoot 'whisper.ps1') -Destino $Whisper -Gpu $gpu
 
 # ------------------------------------------------------------------
 Passo 'Configuração'

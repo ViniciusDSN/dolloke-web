@@ -162,17 +162,9 @@ export interface MicEffectNodes {
   reverbWet: GainNode;
 }
 
-/** Afinação em tempo real de um cantor no visualizador */
-export interface SingerPitch {
-  playerId: string;
-  pitch: number;
-  color: string;
-  name: string;
-}
-
-/** Pacote de atualização de pitch transmitido via SSE */
-export interface LivePitchUpdate {
-  playerId: string;
-  pitch: number;
-}
-
+/**
+ * Mapa de pontuação por timestamp.
+ * Chave = segundo arredondado (ex: "1.2"), Valor = frequência detectada em Hz.
+ * Enviado ao servidor ao final da música para cálculo de score.
+ */
+export type ScoreMap = Record<string, number>;

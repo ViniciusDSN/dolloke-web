@@ -24,7 +24,7 @@ export default function Header({ modo, onModoChange, config, filaActions }: Head
       <h1 className="text-2xl md:text-3xl font-black text-white tracking-tighter">DOLLOKE</h1>
       <div className="flex flex-col sm:flex-row items-center gap-3 md:gap-4">
         {/* Habilitar Pontuação (BETA) Toggle Checkbox */}
-        {modo !== 'celular' && filaActions && (
+        {filaActions && (
           <div className={`flex items-center gap-2 px-3 py-2.5 md:py-3 rounded-xl border h-11 md:h-12 transition-all duration-300 hover:bg-zinc-900/60 ${scoringEnabled ? 'bg-emerald-950/20 border-emerald-900/40 shadow-[inset_0_0_8px_rgba(16,185,129,0.05)]' : 'bg-zinc-950 border-zinc-800'}`}>
             <label className="flex items-center gap-2 cursor-pointer select-none">
               <div className="relative flex items-center justify-center shrink-0">

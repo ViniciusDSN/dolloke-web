@@ -32,12 +32,7 @@ import { useRouter } from 'next/navigation';
 // PÁGINA PRINCIPAL — ORQUESTRADOR
 // ==========================================
 export default function Home() {
-  const livePitchesRef = React.useRef<Record<string, number>>({});
-  const handlePitchUpdate = React.useCallback((data: { playerId: string; pitch: number }) => {
-    livePitchesRef.current[data.playerId] = data.pitch;
-  }, []);
-
-  const [globalState, hasLoaded] = useSSE(handlePitchUpdate);
+  const [globalState, hasLoaded] = useSSE();
   const [modo, alterarModo] = useModo();
   const filaActions = useFilaActions();
   const router = useRouter();
@@ -156,7 +151,6 @@ export default function Home() {
           modo={modo}
           tocando={globalState.tocando}
           config={globalState.config}
-          livePitchesRef={livePitchesRef}
           onFinish={(completed) => filaActions.finish(completed)}
           fila={globalState.fila}
         />

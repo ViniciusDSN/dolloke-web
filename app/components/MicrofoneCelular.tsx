@@ -2,20 +2,17 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { autoCorrelate, checkPitchMatch, isInstrumentalBreak, formatTime } from '../utils/audio';
 import { api } from '../utils/api';
-import type { FilaItem, MobilePlayer, AppConfig, NotaGabarito } from '../types';
+import type { FilaItem, MobilePlayer, AppConfig, NotaGabarito, ScoreMap } from '../types';
 import {
   TOLERANCIA_DIFICULDADE,
-  MOBILE_SCORE_SEND_INTERVAL_MS,
   SCORE_POPUP_DURATION_MS,
   MOBILE_TIMER_INTERVAL_MS,
-  LIVE_PITCH_POST_INTERVAL_MS,
-  LIVE_PITCH_DELTA_THRESHOLD,
+  SCORE_SUBMIT_MARGIN_S,
 } from '../constants';
-import PitchVisualizer from './PitchVisualizer';
 import { AlertTriangle, AlertCircle, User, Flame, Play, Pause, SkipForward, Loader2 } from 'lucide-react';
 
 // ==========================================
-// MICROFONE DO CELULAR — REFATORADO
+// MICROFONE DO CELULAR — SCORECARD LOCAL
 // ==========================================
 
 interface MicrofoneCelularProps {
@@ -52,8 +49,10 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
   const reqFrameRef = useRef<number>(0);
   const notasGabaritoRef = useRef<NotaGabarito[]>([]);
 
-  const pontosPendentesRef = useRef(0);
+  // --- Novo sistema de pontuação por mapa ---
+  const scoreMapRef = useRef<Map<number, number>>(new Map());
   const notasAlcancadasRef = useRef<Set<number>>(new Set());
+  const hasSubmittedRef = useRef(false);
 
   const currentSongTimeRef = useRef(0);
   const lastUpdateLocalTimeRef = useRef(0);
@@ -65,10 +64,6 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
   const configRef = useRef(config);
   useEffect(() => { configRef.current = config; }, [config]);
 
-  // Refs de controle de pitch em tempo real no celular
-  const localPitchesRef = useRef<Record<string, number>>({});
-  const lastPostTimeRef = useRef<number>(0);
-  const lastPostedPitchRef = useRef<number>(-1);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
   const requestWakeLock = useCallback(async () => {
@@ -151,6 +146,47 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
     }
   }, [tocando?.instrumentalUrl]);
 
+  // --- Submeter score map ao servidor ---
+  const submitScoreMap = useCallback(() => {
+    if (hasSubmittedRef.current) return;
+    if (!scoringEnabled) return;
+    if (scoreMapRef.current.size === 0) return;
+
+    hasSubmittedRef.current = true;
+
+    // Converter Map para objeto { "1.2": 440.0, ... }
+    const mapObj: ScoreMap = {};
+    scoreMapRef.current.forEach((freq, time) => {
+      mapObj[time.toFixed(1)] = freq;
+    });
+
+    api.fila.submitScoreMap(playerId, mapObj).catch(() => {
+      // Se falhar, resetar flag para tentar novamente
+      hasSubmittedRef.current = false;
+    });
+  }, [playerId, scoringEnabled]);
+
+  // --- Auto-submit quando o timer local atinge o final da música ---
+  useEffect(() => {
+    if (!scoringEnabled || songDuration <= 0) return;
+
+    const checkAutoSubmit = setInterval(() => {
+      if (currentSongTimeRef.current >= songDuration + SCORE_SUBMIT_MARGIN_S) {
+        submitScoreMap();
+      }
+    }, 500);
+
+    return () => clearInterval(checkAutoSubmit);
+  }, [songDuration, scoringEnabled, submitScoreMap]);
+
+  // --- Submit quando a música muda/acaba via SSE ---
+  useEffect(() => {
+    return () => {
+      // Cleanup: se o componente desmonta (música mudou), submeter pendentes
+      submitScoreMap();
+    };
+  }, [submitScoreMap]);
+
   // --- Cronômetro invisível ---
   useEffect(() => {
     if (!tocando) return;
@@ -182,17 +218,6 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
 
     return () => clearInterval(interval);
   }, [tocando, songDuration, isDraggingTimeline]);
-
-  // --- Envio de pontos em lote ---
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (pontosPendentesRef.current > 0 && playerId) {
-        api.fila.send({ action: 'ADD_SCORE', points: pontosPendentesRef.current, playerId });
-        pontosPendentesRef.current = 0;
-      }
-    }, MOBILE_SCORE_SEND_INTERVAL_MS);
-    return () => clearInterval(interval);
-  }, [playerId]);
 
   // --- Controle do microfone ---
   useEffect(() => {
@@ -241,28 +266,16 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
           const pitch = autoCorrelate(dataArray, ctx.sampleRate);
           let hittingNow = false;
 
-          // Salva no ref local para o visualizador do celular renderizar
-          localPitchesRef.current[playerId] = pitch;
-
-          // Envia o pitch para a TV via POST com throttle (15Hz / ~66ms)
-          if (tocandoRef.current?.isPlaying !== false) {
-            const agora = Date.now();
-            const mudouPitch = pitch !== -1 && (lastPostedPitchRef.current === -1 || Math.abs(pitch - lastPostedPitchRef.current) >= LIVE_PITCH_DELTA_THRESHOLD);
-            if (mudouPitch || agora - lastPostTimeRef.current >= LIVE_PITCH_POST_INTERVAL_MS) {
-              lastPostTimeRef.current = agora;
-              lastPostedPitchRef.current = pitch;
-              fetch('/api/live-pitch', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ playerId, pitch }),
-              }).catch(() => {});
-            }
-          }
-
           if (pitch !== -1 && tocandoRef.current && tocandoRef.current.isPlaying !== false) {
             const delaySeconds = (configRef.current?.latencyCelular ?? 250) / 1000;
             const currentSongTime = currentSongTimeRef.current;
             const adjustedTime = currentSongTime - delaySeconds;
+
+            // Armazenar no mapa de score (resolução de 100ms)
+            const roundedTime = Math.round(adjustedTime * 10) / 10;
+            scoreMapRef.current.set(roundedTime, pitch);
+
+            // Feedback visual local (leve — apenas React state)
             const expectedIndex = notasGabaritoRef.current.findIndex(n => Math.abs(n.t - adjustedTime) < 0.15);
 
             if (expectedIndex !== -1) {
@@ -271,7 +284,6 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
                 hittingNow = true;
                 if (!notasAlcancadasRef.current.has(expectedIndex)) {
                   notasAlcancadasRef.current.add(expectedIndex);
-                  pontosPendentesRef.current += 1;
                   setLocalScore(prev => prev + 1);
 
                   const pid = ++popupIdRef.current;
@@ -323,7 +335,6 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
       }
       setIsListening(false);
       setIsHitting(false);
-      lastPostedPitchRef.current = -1;
       setDebugInfo('Música pausada. Microfone desligado.');
     };
 
@@ -407,21 +418,6 @@ export default function MicrofoneCelular({ tocando, playerId, jogador, config }:
           </div>
         </div>
       </div>
-
-      {/* Visualizador de Afinação Compacto no Celular */}
-      {scoringEnabled && notasGabaritoRef.current && notasGabaritoRef.current.length > 0 && (
-        <div className="relative z-10 w-full my-2 shrink-0">
-          <PitchVisualizer
-            gabarito={notasGabaritoRef.current}
-            currentTime={currentSongTimeRef.current}
-            players={[{ id: playerId, nome: jogador?.nome || 'Você', score: localScore, color: '#ff6b00' }]}
-            livePitchesRef={localPitchesRef}
-            height={75} // Altura otimizada para telas mobile
-            isMobile={true}
-            config={config}
-          />
-        </div>
-      )}
 
       {/* Avatar + Pontuação */}
       <div className="relative z-10 flex flex-col items-center gap-3 my-2">

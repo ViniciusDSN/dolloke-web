@@ -24,6 +24,15 @@ export default function FilaMusicas({ fila, filaActions }: FilaMusicas_Props) {
         {fila.length > 0 && (
           <span className="text-xs font-bold bg-zinc-800 text-zinc-400 px-2.5 py-1 rounded-full">{fila.length}</span>
         )}
+        {fila.length >= 2 && (
+          <button
+            onClick={() => filaActions.shuffleQueue()}
+            className="ml-auto text-[10px] font-black uppercase tracking-wider text-zinc-400 bg-zinc-800 hover:bg-zinc-700 hover:text-white px-3 py-1.5 rounded-xl transition-all cursor-pointer active:scale-95 flex items-center gap-1.5"
+            title="Embaralhar fila"
+          >
+            🔀 Embaralhar
+          </button>
+        )}
       </h2>
 
       {fila.length === 0 && (

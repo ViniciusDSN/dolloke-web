@@ -7,58 +7,56 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   const stream = new ReadableStream({
     start(controller) {
-      let lastModified = 0;
       let lastContent = '';
+      let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
       const sendState = () => {
         try {
           if (!fs.existsSync(PATHS.STATE_FILE)) return;
 
-          const stats = fs.statSync(PATHS.STATE_FILE);
-          if (stats.mtimeMs <= lastModified) return;
-
           const data = fs.readFileSync(PATHS.STATE_FILE, 'utf-8');
-          if (data === lastContent) {
-            lastModified = stats.mtimeMs;
-            return;
-          }
+          if (data === lastContent) return;
 
           try {
             const parsed = JSON.parse(data);
             const singleLine = JSON.stringify(parsed);
-            lastModified = stats.mtimeMs;
             lastContent = data;
             controller.enqueue(new TextEncoder().encode(`data: ${singleLine}\n\n`));
           } catch { /* JSON inválido — ignora */ }
         } catch { /* Erro de IO — ignora */ }
       };
 
+      // Envia o estado inicial imediatamente
       sendState();
 
-      // Monitoramento do arquivo de estado
-      fs.watchFile(PATHS.STATE_FILE, { interval: 150 }, () => { sendState(); });
-      const fallbackInterval = setInterval(sendState, 2000);
-
-      // Notificação instantânea via EventEmitter (disparado pelo POST da fila)
-      const handleStateChange = () => { sendState(); };
-      liveEmitter.on('state-change', handleStateChange);
-
-      // Ouvir atualizações de pitch em tempo real (em memória)
-      const handlePitchUpdate = (data: { playerId: string; pitch: number }) => {
-        try {
-          controller.enqueue(
-            new TextEncoder().encode(`event: pitch-update\ndata: ${JSON.stringify(data)}\n\n`)
-          );
-        } catch { /* Stream fechado/erro — ignora */ }
+      // Debounce: agrupa mudanças rápidas e envia no máximo 1x a cada 200ms
+      const debouncedSend = () => {
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(sendState, 200);
       };
 
-      liveEmitter.on('pitch-update', handlePitchUpdate);
+      // fs.watch é event-based (muito mais leve que fs.watchFile com polling)
+      let watcher: fs.FSWatcher | null = null;
+      try {
+        watcher = fs.watch(PATHS.STATE_FILE, { persistent: false }, () => {
+          debouncedSend();
+        });
+      } catch {
+        // Fallback se fs.watch não funcionar (ex: rede compartilhada)
+      }
+
+      // Fallback de polling longo como último recurso
+      const fallbackInterval = setInterval(sendState, 5000);
+
+      // Notificação instantânea via EventEmitter (disparado pelo POST da fila)
+      const handleStateChange = () => { debouncedSend(); };
+      liveEmitter.on('state-change', handleStateChange);
 
       req.signal.addEventListener('abort', () => {
-        fs.unwatchFile(PATHS.STATE_FILE);
+        if (watcher) watcher.close();
+        if (debounceTimer) clearTimeout(debounceTimer);
         clearInterval(fallbackInterval);
         liveEmitter.off('state-change', handleStateChange);
-        liveEmitter.off('pitch-update', handlePitchUpdate);
       });
     },
   });

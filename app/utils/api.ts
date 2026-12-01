@@ -3,7 +3,7 @@
 // Centraliza todas as chamadas fetch
 // ==========================================
 
-import type { GlobalState, BibliotecaItem, YtResult, LrcResult } from '../types';
+import type { GlobalState, BibliotecaItem, YtResult, LrcResult, ScoreMap } from '../types';
 
 /** Headers padrão para POST JSON */
 const JSON_HEADERS = { 'Content-Type': 'application/json' } as const;
@@ -28,6 +28,10 @@ export const api = {
       const res = await fetch('/api/fila');
       return res.json();
     },
+
+    /** Submete o mapa de pontuação ao final da música */
+    submitScoreMap: (playerId: string, scoreMap: ScoreMap) =>
+      postFila({ action: 'SUBMIT_SCORE_MAP', playerId, scoreMap }),
   },
 
   biblioteca: {

@@ -80,6 +80,10 @@ export function useFilaActions() {
     return send({ action: 'CLEAR_HISTORY' });
   }, [send]);
 
+  const shuffleQueue = useCallback(() => {
+    return send({ action: 'SHUFFLE' });
+  }, [send]);
+
   return {
     send,
     addToQueue,
@@ -98,6 +102,7 @@ export function useFilaActions() {
     syncTime,
     togglePlay,
     clearHistory,
+    shuffleQueue,
   };
 }
 

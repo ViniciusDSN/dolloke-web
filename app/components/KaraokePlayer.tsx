@@ -10,25 +10,21 @@ import {
   createMicEffectsChain,
   applyVoiceEffectsConfig,
 } from '../utils/audio';
-import type { Jogador, NotaGabarito, LrcLine, FilaItem, AppConfig, MicEffectNodes } from '../types';
+import type { Jogador, NotaGabarito, LrcLine, FilaItem, AppConfig, MicEffectNodes, ScoreMap } from '../types';
 import {
   TOLERANCIA_DIFICULDADE,
-  SCORE_SEND_INTERVAL_MS,
-  VISUAL_UPDATE_INTERVAL_MS,
   POST_SONG_DELAY_MS,
   MAX_AUDIO_DRIFT_S,
   SERVER_SYNC_INTERVAL_S,
-  COMBO_RESET_DELAY_MS,
+  SCORE_SUBMIT_MARGIN_S,
 } from '../constants';
 import { api } from '../utils/api';
-import PitchVisualizer from './PitchVisualizer';
 import LeftSidebar from './LeftSidebar';
-import { Mic } from 'lucide-react';
 import RightSidebar from './RightSidebar';
 import Podium from './Podium';
 
 // ==========================================
-// KARAOKE PLAYER — REFATORADO
+// KARAOKE PLAYER — OTIMIZADO (SEM PITCH VIZ)
 // ==========================================
 
 interface KaraokePlayerProps {
@@ -41,7 +37,6 @@ interface KaraokePlayerProps {
   modo: string;
   tocando: FilaItem;
   config?: AppConfig;
-  livePitchesRef: React.RefObject<Record<string, number>>;
   fila: FilaItem[];
 }
 
@@ -55,7 +50,6 @@ export default function KaraokePlayer({
   modo = 'pc',
   tocando,
   config,
-  livePitchesRef,
   fila = [],
 }: KaraokePlayerProps) {
   const [lyrics, setLyrics] = useState<LrcLine[]>([]);
@@ -65,6 +59,7 @@ export default function KaraokePlayer({
   const [duration, setDuration] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isFinished, setIsFinished] = useState(false);
+  const [scoresReady, setScoresReady] = useState(false);
 
   const [masterVolume, setMasterVolume] = useState(1.0);
   const [instVolume, setInstVolume] = useState(1.0);
@@ -83,14 +78,9 @@ export default function KaraokePlayer({
   const plainLyricsContainerRef = useRef<HTMLDivElement>(null);
 
   // Flag para distinguir play/pause remoto (SSE) vs local (usuário clicou).
-  // Quando true, os handlers onPlay/onPause NÃO sincronizam de volta com o servidor,
-  // quebrando o loop de feedback: SSE→play→sync→SSE→play→...
   const isRemoteActionRef = useRef(false);
 
-  const [visualScores, setVisualScores] = useState<Record<string, number>>({});
   const [maxScore, setMaxScore] = useState(0);
-  const [comboCounters, setComboCounters] = useState<Record<string, { count: number; key: number }>>({});
-  const comboTimersRef = useRef<Record<string, NodeJS.Timeout>>({});
 
   const jogadoresRef = useRef<Jogador[]>(jogadores);
   const notasGabaritoRef = useRef<NotaGabarito[]>([]);
@@ -100,31 +90,17 @@ export default function KaraokePlayer({
   const micGainsRef = useRef<Map<string, GainNode>>(new Map());
   const streamsRef = useRef<MediaStream[]>([]);
   const gameLoopRef = useRef<number>(0);
-  const pontosPendentesRef = useRef<Record<string, number>>({});
-  const notasAlcancadasRef = useRef<Record<string, Set<number>>>({});
   const micEffectsRef = useRef<Map<string, MicEffectNodes>>(new Map());
   const floatArraysRef = useRef<Record<string, any>>({});
+
+  // --- Novo: Score Maps por jogador local (modo PC) ---
+  const scoreMapsRef = useRef<Record<string, Map<number, number>>>({});
+  const hasSubmittedScoresRef = useRef(false);
 
   const configRef = useRef(config);
   useEffect(() => { configRef.current = config; }, [config]);
 
   const isTV = modo === 'tv';
-
-  // Cores persistentes para os cantores (deve bater com o visualizador)
-  const PALETA_CORES = [
-    '#ff6b00', // Laranja Elétrico
-    '#ff007f', // Magenta Neon
-    '#39ff14', // Verde Limão
-    '#00f0ff', // Ciano Glacial
-    '#ffb800', // Amarelo Ouro
-    '#b026ff', // Roxo Neon
-  ];
-
-  const getPlayerColor = (playerId: string, index: number) => {
-    const player = jogadores.find(p => p.id === playerId);
-    if (player?.color) return player.color;
-    return PALETA_CORES[index % PALETA_CORES.length];
-  };
 
   // --- Carregar letra e gabarito ---
   useEffect(() => {
@@ -141,34 +117,53 @@ export default function KaraokePlayer({
   useEffect(() => {
     jogadoresRef.current = jogadores;
     jogadores.forEach(j => {
-      if (!pontosPendentesRef.current[j.id]) pontosPendentesRef.current[j.id] = 0;
-      if (!notasAlcancadasRef.current[j.id]) notasAlcancadasRef.current[j.id] = new Set();
+      if (!scoreMapsRef.current[j.id]) scoreMapsRef.current[j.id] = new Map();
     });
   }, [jogadores]);
 
-  // --- Atualização visual dos scores ---
-  useEffect(() => {
-    const updateVisuals = () => {
-      const scores: Record<string, number> = {};
-      jogadoresRef.current.forEach(j => { scores[j.id] = j.score; });
-      setVisualScores(scores);
-    };
-    updateVisuals();
-    const interval = setInterval(updateVisuals, VISUAL_UPDATE_INTERVAL_MS);
-    return () => clearInterval(interval);
-  }, []);
-
   // --- Timer de fim de música ---
   useEffect(() => {
-    if (isFinished) {
+    if (isFinished && scoresReady) {
       const timer = setTimeout(() => {
         onFinish(true);
       }, POST_SONG_DELAY_MS);
       return () => clearTimeout(timer);
     }
-  }, [isFinished, onFinish]);
+  }, [isFinished, scoresReady, onFinish]);
 
-  // --- Sistema unificado de microfones (PC) ---
+  // --- Submeter score maps de jogadores locais (PC) ---
+  const submitLocalScoreMaps = useCallback(() => {
+    if (hasSubmittedScoresRef.current) return;
+    if (!scoringEnabled) return;
+
+    const maps = scoreMapsRef.current;
+    const playerIds = Object.keys(maps);
+    if (playerIds.length === 0) return;
+
+    hasSubmittedScoresRef.current = true;
+
+    playerIds.forEach(playerId => {
+      const map = maps[playerId];
+      if (map.size === 0) return;
+
+      const mapObj: ScoreMap = {};
+      map.forEach((freq, time) => {
+        mapObj[time.toFixed(1)] = freq;
+      });
+
+      api.fila.submitScoreMap(playerId, mapObj).catch(() => {});
+    });
+  }, [scoringEnabled]);
+
+  // --- Submeter quando isFinished ---
+  useEffect(() => {
+    if (isFinished && modo === 'pc') {
+      submitLocalScoreMaps();
+    }
+  }, [isFinished, modo, submitLocalScoreMaps]);
+
+  // --- Sistema de microfones (PC) --- 
+  // Captura áudio para reprodução E scoring via scoreMap
   useEffect(() => {
     if (modo !== 'pc' || !isPlaying) {
       if (gameLoopRef.current) cancelAnimationFrame(gameLoopRef.current);
@@ -186,7 +181,6 @@ export default function KaraokePlayer({
     const playersLocais = jogadoresRef.current.filter(j => j.deviceId);
     if (playersLocais.length === 0) return;
 
-    // latencyHint: 0 força o menor delay de hardware possível no navegador
     const ctx = new (window.AudioContext || (window as any).webkitAudioContext)({
       latencyHint: 0
     });
@@ -209,7 +203,6 @@ export default function KaraokePlayer({
 
         const source = ctx.createMediaStreamSource(stream);
         const micGain = ctx.createGain();
-        // Inicializar com ganho zero se o microfone estiver desativado para evitar vazamento
         micGain.gain.value = micEnabledRef.current ? micVolumeRef.current : 0;
         source.connect(micGain);
         micGainsRef.current.set(player.id, micGain);
@@ -227,7 +220,7 @@ export default function KaraokePlayer({
     });
 
     Promise.all(setupPromises).then(() => {
-      // Forçar atualização do ganho inicial do microfone após setup completo para garantir sincronia do volume
+      // Forçar atualização do ganho inicial
       micGainsRef.current.forEach(gainNode => {
         const targetVol = micEnabledRef.current ? micVolumeRef.current : 0;
         gainNode.gain.setValueAtTime(targetVol, ctx.currentTime);
@@ -237,46 +230,29 @@ export default function KaraokePlayer({
         if (!instRef.current || !audioContextRef.current) return;
         const currTime = instRef.current.currentTime;
 
+        // Scoring via scoreMap (armazena localmente, envia ao final)
         if (configRef.current?.scoringEnabled !== false) {
           analysersRef.current.forEach((analyser, playerId) => {
-          // Reutiliza o Float32Array para evitar pausar a execução com Garbage Collection
-          let dataArray = floatArraysRef.current[playerId];
-          if (!dataArray || dataArray.length !== analyser.frequencyBinCount) {
-            dataArray = new Float32Array(analyser.frequencyBinCount);
-            floatArraysRef.current[playerId] = dataArray;
-          }
-          analyser.getFloatTimeDomainData(dataArray as any);
-          const pitch = autoCorrelate(dataArray, ctx.sampleRate);
-          
-          // Registra o pitch no ref compartilhado para o visualizador (ou -1 se silencioso)
-          if (livePitchesRef && livePitchesRef.current) {
-            livePitchesRef.current[playerId] = pitch;
-          }
-
-          if (pitch === -1) return;
-
-          const delaySeconds = (configRef.current?.latencyPC ?? 150) / 1000;
-          const adjustedTime = currTime - delaySeconds;
-          const expectedIndex = notasGabaritoRef.current.findIndex(n => Math.abs(n.t - adjustedTime) < 0.15);
-          if (expectedIndex === -1) return;
-
-          const expected = notasGabaritoRef.current[expectedIndex];
-          if (checkPitchMatch(pitch, expected.f, TOLERANCIA_DIFICULDADE)) {
-            if (!notasAlcancadasRef.current[playerId]?.has(expectedIndex)) {
-              notasAlcancadasRef.current[playerId]?.add(expectedIndex);
-              pontosPendentesRef.current[playerId] = (pontosPendentesRef.current[playerId] || 0) + 1;
-
-              setComboCounters(prev => ({
-                ...prev,
-                [playerId]: { count: (prev[playerId]?.count || 0) + 1, key: Date.now() },
-              }));
-              if (comboTimersRef.current[playerId]) clearTimeout(comboTimersRef.current[playerId]);
-              comboTimersRef.current[playerId] = setTimeout(() => {
-                setComboCounters(prev => { const next = { ...prev }; delete next[playerId]; return next; });
-              }, COMBO_RESET_DELAY_MS);
+            let dataArray = floatArraysRef.current[playerId];
+            if (!dataArray || dataArray.length !== analyser.frequencyBinCount) {
+              dataArray = new Float32Array(analyser.frequencyBinCount);
+              floatArraysRef.current[playerId] = dataArray;
             }
-          }
-        });
+            analyser.getFloatTimeDomainData(dataArray as any);
+            const pitch = autoCorrelate(dataArray, ctx.sampleRate);
+
+            if (pitch === -1) return;
+
+            const delaySeconds = (configRef.current?.latencyPC ?? 150) / 1000;
+            const adjustedTime = currTime - delaySeconds;
+            const roundedTime = Math.round(adjustedTime * 10) / 10;
+
+            // Armazena no mapa local (em vez de enviar ao servidor)
+            if (!scoreMapsRef.current[playerId]) {
+              scoreMapsRef.current[playerId] = new Map();
+            }
+            scoreMapsRef.current[playerId].set(roundedTime, pitch);
+          });
         }
         gameLoopRef.current = requestAnimationFrame(gameLoop);
       };
@@ -296,24 +272,7 @@ export default function KaraokePlayer({
     };
   }, [isPlaying, modo]);
 
-  // --- Envio de pontos em lote ---
-  useEffect(() => {
-    if (modo !== 'pc') return;
-    const interval = setInterval(() => {
-      Object.keys(pontosPendentesRef.current).forEach(playerId => {
-        const points = pontosPendentesRef.current[playerId];
-        if (points > 0) {
-          api.fila.send({ action: 'ADD_SCORE', points, playerId });
-          pontosPendentesRef.current[playerId] = 0;
-        }
-      });
-    }, SCORE_SEND_INTERVAL_MS);
-    return () => clearInterval(interval);
-  }, [modo]);
-
   // --- Comando remoto play/pause (modo TV e PC) ---
-  // NOTA: Não incluir `isPlaying` nas deps para evitar loop de feedback.
-  // Usamos ref para ler o estado atual sem depender dele.
   const isPlayingRef = useRef(isPlaying);
   useEffect(() => { isPlayingRef.current = isPlaying; }, [isPlaying]);
 
@@ -331,7 +290,6 @@ export default function KaraokePlayer({
     const locallyPlaying = isPlayingRef.current;
 
     if (wantPlay && !locallyPlaying) {
-      // Servidor quer tocar, mas localmente está pausado
       isRemoteActionRef.current = true;
       setIsPlaying(true);
       if (instRef.current) {
@@ -349,12 +307,10 @@ export default function KaraokePlayer({
         isRemoteActionRef.current = false;
       }
     } else if (!wantPlay && locallyPlaying) {
-      // Servidor quer pausar, mas localmente está tocando
       isRemoteActionRef.current = true;
       instRef.current?.pause();
       vocRef.current?.pause();
       setIsPlaying(false);
-      // pause() é síncrono, pode liberar flag imediatamente
       isRemoteActionRef.current = false;
     }
   }, [tocando?.isPlaying]);
@@ -469,8 +425,6 @@ export default function KaraokePlayer({
     if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
       audioContextRef.current.resume();
     }
-    // Só sincroniza com servidor se foi ação LOCAL (usuário clicou play no PC).
-    // Se foi ação remota (SSE), não sincronizar — senão cria loop de feedback.
     if (!isRemoteActionRef.current && instRef.current) {
       syncWithServer(true, instRef.current.currentTime);
       if (vocRef.current) { vocRef.current.currentTime = instRef.current.currentTime; vocRef.current.play().catch(() => {}); }
@@ -479,7 +433,6 @@ export default function KaraokePlayer({
 
   const handlePauseEvent = () => {
     setIsPlaying(false);
-    // Só sincroniza com servidor se foi ação LOCAL.
     if (!isRemoteActionRef.current && instRef.current) {
       syncWithServer(false, instRef.current.currentTime);
       vocRef.current?.pause();
@@ -538,6 +491,21 @@ export default function KaraokePlayer({
     api.fila.send({ action: 'SET_CONFIG', [valueName]: value });
   };
 
+  // --- Tela de "Calculando Pontuações" antes do pódio ---
+  useEffect(() => {
+    if (!isFinished || !scoringEnabled) {
+      setScoresReady(false);
+      return;
+    }
+
+    // Aguardar 3.5s para que os score maps sejam enviados e processados pelo servidor
+    const timer = setTimeout(() => {
+      setScoresReady(true);
+    }, 3500);
+
+    return () => clearTimeout(timer);
+  }, [isFinished, scoringEnabled]);
+
   // ==========================================
   // TELA DE PÓDIO (MODULARIZADA)
   // ==========================================
@@ -552,12 +520,42 @@ export default function KaraokePlayer({
         </div>
       );
     }
+
+    // Tela de carregamento enquanto os scores estão sendo processados
+    if (!scoresReady) {
+      return (
+        <div className="h-full w-full bg-black flex flex-col items-center justify-center font-sans text-center relative overflow-hidden">
+          {/* Background pulse */}
+          <div className="absolute inset-0">
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-emerald-500/5 rounded-full animate-ping" style={{ animationDuration: '2s' }} />
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[300px] h-[300px] bg-amber-500/5 rounded-full animate-ping" style={{ animationDuration: '2.5s' }} />
+          </div>
+          <div className="relative z-10 flex flex-col items-center gap-6">
+            {/* Spinner */}
+            <div className="w-16 h-16 border-4 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin" />
+            <h1 className={`font-black text-white uppercase tracking-[0.2em] ${isTV ? 'text-2xl md:text-4xl' : 'text-xl md:text-3xl'}`}>
+              Calculando Pontuações
+            </h1>
+            <p className="text-zinc-500 text-xs md:text-sm font-bold uppercase tracking-widest animate-pulse">
+              Processando resultados dos cantores...
+            </p>
+            <div className="flex gap-2 mt-2">
+              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-bounce" style={{ animationDelay: '0ms' }} />
+              <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-bounce" style={{ animationDelay: '200ms' }} />
+              <div className="w-2.5 h-2.5 rounded-full bg-emerald-300 animate-bounce" style={{ animationDelay: '400ms' }} />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <Podium
         jogadores={jogadoresRef.current}
         maxScore={maxScore}
         isTV={isTV}
         leaderboard={tocando?.leaderboard}
+        fila={fila}
       />
     );
   }
@@ -600,29 +598,13 @@ export default function KaraokePlayer({
         onEncerrar={() => onFinish(false)}
         tocando={tocando}
         isPlaying={isPlaying}
-        visualScores={visualScores}
-        comboCounters={comboCounters}
         maxScore={maxScore}
         isTV={isTV}
       />
  
-      {/* Center Column: Visualizer (Header), Lyrics Card (Middle), Controls (Footer) */}
+      {/* Center Column: Lyrics Card (Full height), Controls (Footer) */}
       <div className="flex-1 flex flex-col gap-4 min-w-0 h-full">
-        {/* Header Block: PitchVisualizer */}
-        <div className="w-full shrink-0 flex flex-col gap-3">
-          {scoringEnabled && notasGabaritoRef.current && notasGabaritoRef.current.length > 0 && (
-            <PitchVisualizer
-              gabarito={notasGabaritoRef.current}
-              currentTime={currentTime}
-              players={jogadores}
-              livePitchesRef={livePitchesRef}
-              height={isTV ? 140 : 110}
-              config={config}
-            />
-          )}
-        </div>
- 
-        {/* Lyrics Card Block */}
+        {/* Lyrics Card Block — agora ocupa todo o espaço sem o PitchVisualizer */}
         <div className={`flex-1 bg-zinc-950 border border-zinc-800 rounded-3xl flex flex-col relative overflow-hidden justify-center items-center ${isTV ? 'p-4' : 'p-6 md:p-8'}`}>
           <div className="flex-1 relative z-10 flex flex-col items-center justify-center w-full overflow-hidden" style={{ WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)', maskImage: 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)' }}>
             {lyrics.length > 0 && lyrics[0].isPlain ? (
@@ -747,7 +729,6 @@ export default function KaraokePlayer({
                         onChange={e => { setVocalsEnabled(e.target.checked); updateVolumeRemotely('vocalsEnabled', e.target.checked); }} 
                         className="sr-only" 
                       />
-                      {/* Checkbox visual customizado */}
                       <div className={`w-5 h-5 rounded-md flex items-center justify-center border transition-all duration-300 ${vocalsEnabled ? 'bg-indigo-500 border-indigo-400 shadow-[0_0_10px_rgba(99,102,241,0.5)] scale-105' : 'bg-zinc-900 border-zinc-700 hover:border-zinc-500'}`}>
                         <svg className={`w-3 h-3 text-white transition-all duration-300 ${vocalsEnabled ? 'scale-100 opacity-100' : 'scale-50 opacity-0'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3.5">
                           <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
@@ -812,7 +793,6 @@ export default function KaraokePlayer({
                         onChange={e => { setMicEffectsEnabled(e.target.checked); updateVolumeRemotely('micEffectsEnabled', e.target.checked); }} 
                         className="sr-only" 
                       />
-                      {/* Checkbox visual customizado */}
                       <div className={`w-5 h-5 rounded-md flex items-center justify-center border transition-all duration-300 ${micEffectsEnabled ? 'bg-emerald-500 border-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.5)] scale-105' : 'bg-zinc-900 border-zinc-700 hover:border-zinc-500'}`}>
                         <svg className={`w-3 h-3 text-black transition-all duration-300 ${micEffectsEnabled ? 'scale-100 opacity-100' : 'scale-50 opacity-0'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3.5">
                           <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />

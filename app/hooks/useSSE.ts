@@ -6,11 +6,9 @@ import { api } from '../utils/api';
 
 /**
  * Hook para conexão SSE com auto-reconexão.
- * Retorna o estado global atualizado em tempo real e permite ouvir atualizações rápidas de pitch.
+ * Retorna o estado global atualizado em tempo real.
  */
-export function useSSE(
-  onPitchUpdate?: (data: { playerId: string; pitch: number }) => void
-): [GlobalState, boolean] {
+export function useSSE(): [GlobalState, boolean] {
   const [globalState, setGlobalState] = useState<GlobalState>({
     fila: [],
     historico: [],
@@ -22,12 +20,6 @@ export function useSSE(
   const [hasLoaded, setHasLoaded] = useState(false);
   const sseRef = useRef<EventSource | null>(null);
   const reconnectRef = useRef<NodeJS.Timeout | null>(null);
-  const onPitchUpdateRef = useRef(onPitchUpdate);
-
-  // Mantém a referência do callback sempre atualizada sem recriar conexões
-  useEffect(() => {
-    onPitchUpdateRef.current = onPitchUpdate;
-  }, [onPitchUpdate]);
 
   const connect = useCallback(() => {
     if (sseRef.current) sseRef.current.close();
@@ -46,14 +38,6 @@ export function useSSE(
         setHasLoaded(true);
       } catch { /* JSON inválido — ignora */ }
     };
-
-    // Escuta eventos de pitch rápidos em tempo real
-    sse.addEventListener('pitch-update', (event: MessageEvent) => {
-      try {
-        const parsed = JSON.parse(event.data);
-        onPitchUpdateRef.current?.(parsed);
-      } catch { /* Ignora */ }
-    });
 
     sse.onerror = () => {
       sse.close();

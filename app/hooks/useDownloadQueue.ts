@@ -6,11 +6,24 @@ import type { GlobalState, Modo } from '../types';
 import type { FilaActions } from './useFilaActions';
 
 /**
+ * Limite de downloads/processamentos simultâneos.
+ * Downloads do YouTube são rápidos, mas o UVR é pesado.
+ * Permitimos 2 para que enquanto um está processando no UVR,
+ * o próximo já pode estar baixando do YouTube.
+ */
+const MAX_CONCURRENT = 2;
+
+/**
  * Hook para processar a fila de download automaticamente.
  * Quando detecta itens "Na Fila de Download", inicia download e monitoramento.
  *
  * Usa refs para evitar que re-renders do efeito criem condições de corrida.
  * O monitoramento de status é gerenciado separadamente da detecção de novos itens.
+ *
+ * OTIMIZAÇÕES v2:
+ * - Permite até MAX_CONCURRENT downloads simultâneos (não bloqueia enquanto um está processando)
+ * - Guard contra execuções duplicadas via processando flag
+ * - Proteção contra reinício do servidor (debounce + Set de IDs ativos)
  */
 export function useDownloadQueue(
   globalState: GlobalState,
@@ -22,6 +35,8 @@ export function useDownloadQueue(
   const activeIdsRef = useRef<Set<string>>(new Set());
   // Map de intervalos de monitoramento ativos para limpeza
   const monitoringIntervalsRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
+  // Guard contra execuções simultâneas de processarFila
+  const isProcessingRef = useRef(false);
 
   const onBibliotecaReloadRef = useRef(onBibliotecaReload);
   useEffect(() => { onBibliotecaReloadRef.current = onBibliotecaReload; }, [onBibliotecaReload]);
@@ -77,55 +92,72 @@ export function useDownloadQueue(
   useEffect(() => {
     if (modo === 'celular') return;
 
-    const processarProximo = async () => {
-      // Encontra o próximo item na fila que precisa ser baixado e que NÃO estamos já processando
-      const nextItem = globalState.fila.find(
-        item => item.status === 'Na Fila de Download' && !activeIdsRef.current.has(item.id)
-      );
-      if (!nextItem?.ytUrl) return;
+    // Guard: não executar se já estiver processando
+    if (isProcessingRef.current) return;
 
-      // Verifica se já existe algo sendo baixado (mas não via refs, sim via estado real)
-      const isBusy = globalState.fila.some(
-        item => (item.status === 'Baixando...' || item.status === 'Processando Áudio...')
-          && activeIdsRef.current.has(item.id)
-      );
-      if (isBusy) return;
-
-      // Marca como ativo ANTES de fazer qualquer coisa async
-      activeIdsRef.current.add(nextItem.id);
-
-      await filaActionsRef.current.updateData(nextItem.id, { status: 'Baixando...' });
+    const processarFila = async () => {
+      isProcessingRef.current = true;
 
       try {
-        const data = await api.processar.start({
-          ytUrl: nextItem.ytUrl,
-          lyrics: nextItem.lrcText || '',
-          titulo: nextItem.titulo,
+        // Encontra TODOS os itens na fila que precisam ser baixados e que NÃO estamos já processando
+        const pendentes = globalState.fila.filter(
+          item => item.status === 'Na Fila de Download' && !activeIdsRef.current.has(item.id)
+        );
+
+        if (pendentes.length === 0) return;
+
+        // Quantos slots temos disponíveis?
+        const slotsDisponiveis = MAX_CONCURRENT - activeIdsRef.current.size;
+        if (slotsDisponiveis <= 0) return;
+
+        // Pegar os próximos itens até o limite de concorrência
+        const paraProcessar = pendentes.slice(0, slotsDisponiveis);
+
+        // Iniciar todos em paralelo
+        const promises = paraProcessar.map(async (nextItem) => {
+          if (!nextItem.ytUrl) return;
+
+          // Marca como ativo ANTES de fazer qualquer coisa async (previne duplicatas)
+          activeIdsRef.current.add(nextItem.id);
+
+          await filaActionsRef.current.updateData(nextItem.id, { status: 'Baixando...' });
+
+          try {
+            const data = await api.processar.start({
+              ytUrl: nextItem.ytUrl,
+              lyrics: nextItem.lrcText || '',
+              titulo: nextItem.titulo,
+            });
+
+            if (data.success && data.folder) {
+              await filaActionsRef.current.updateData(nextItem.id, {
+                status: 'Processando Áudio...',
+                instrumentalUrl: `/api/stream?folder=${data.folder}&type=instrumental`,
+                vocalsUrl: `/api/stream?folder=${data.folder}&type=vocal`,
+                folder: data.folder,
+              });
+              iniciarMonitoramento(nextItem.id, data.folder);
+            } else {
+              await filaActionsRef.current.updateData(nextItem.id, {
+                status: 'Erro: O servidor falhou ao iniciar o processamento.',
+              });
+              activeIdsRef.current.delete(nextItem.id);
+            }
+          } catch {
+            await filaActionsRef.current.updateData(nextItem.id, {
+              status: 'Erro: Sem conexão com o servidor.',
+            });
+            activeIdsRef.current.delete(nextItem.id);
+          }
         });
 
-        if (data.success && data.folder) {
-          await filaActionsRef.current.updateData(nextItem.id, {
-            status: 'Processando Áudio...',
-            instrumentalUrl: `/api/stream?folder=${data.folder}&type=instrumental`,
-            vocalsUrl: `/api/stream?folder=${data.folder}&type=vocal`,
-            folder: data.folder,
-          });
-          iniciarMonitoramento(nextItem.id, data.folder);
-        } else {
-          await filaActionsRef.current.updateData(nextItem.id, {
-            status: 'Erro: O servidor falhou ao iniciar o processamento.',
-          });
-          activeIdsRef.current.delete(nextItem.id);
-        }
-      } catch {
-        await filaActionsRef.current.updateData(nextItem.id, {
-          status: 'Erro: Sem conexão com o servidor.',
-        });
-        activeIdsRef.current.delete(nextItem.id);
+        await Promise.allSettled(promises);
+      } finally {
+        isProcessingRef.current = false;
       }
     };
 
-    processarProximo();
+    processarFila();
   }, [globalState.fila, modo, iniciarMonitoramento]);
 
   // Limpar intervalos de monitoramento ao desmontar

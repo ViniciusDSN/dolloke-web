@@ -7,7 +7,13 @@ import { liveEmitter } from '../_shared/liveState';
 
 export const dynamic = 'force-dynamic';
 
-function getState() {
+// ==========================================
+// CACHE EM MEMÓRIA — Evita readFileSync a cada request
+// ==========================================
+let cachedState: ReturnType<typeof readStateFromDisk> | null = null;
+let cacheValid = false;
+
+function readStateFromDisk() {
   if (!fs.existsSync(PATHS.STATE_FILE)) {
     return { fila: [], historico: [], tocando: null, jogadores: [], config: { ...DEFAULT_CONFIG } };
   }
@@ -27,8 +33,82 @@ function getState() {
   }
 }
 
+function getState() {
+  if (cacheValid && cachedState) return cachedState;
+  cachedState = readStateFromDisk();
+  cacheValid = true;
+  return cachedState;
+}
+
 function saveState(state: ReturnType<typeof getState>) {
-  fs.writeFileSync(PATHS.STATE_FILE, JSON.stringify(state, null, 2), 'utf-8');
+  // Salva sem formatação — ~40% menor e mais rápido para serializar
+  fs.writeFileSync(PATHS.STATE_FILE, JSON.stringify(state), 'utf-8');
+  cachedState = state;
+  cacheValid = true;
+}
+
+// Invalidar cache se o arquivo for alterado externamente (ex: outro processo)
+try {
+  fs.watch(PATHS.STATE_FILE, { persistent: false }, () => {
+    cacheValid = false;
+  });
+} catch { /* Ignorar — cache será invalidado no próximo getState() */ }
+
+// ==========================================
+// FUNÇÕES DE SCORING (portadas do cliente)
+// ==========================================
+
+/** Converte frequência em Hz para nota MIDI */
+function noteFromPitch(frequency: number): number {
+  return Math.round(12 * (Math.log(frequency / 440) / Math.log(2))) + 69;
+}
+
+/** Compara pitch do jogador com gabarito, ignorando oitavas */
+function checkPitchMatch(userFreq: number, expectedFreq: number, tolerancia: number): boolean {
+  const expectedMidi = noteFromPitch(expectedFreq);
+  const userMidi = noteFromPitch(userFreq);
+
+  let diffMidi = (userMidi - expectedMidi) % 12;
+  if (diffMidi > 6) diffMidi -= 12;
+  if (diffMidi < -6) diffMidi += 12;
+
+  return Math.abs(diffMidi) <= tolerancia;
+}
+
+const TOLERANCIA_DIFICULDADE = 2.5;
+
+/**
+ * Calcula a pontuação a partir de um scoreMap (timestamps → frequências)
+ * comparando com o gabarito (notas.json).
+ */
+function calcularScoreFromMap(
+  scoreMap: Record<string, number>,
+  gabarito: { t: number; f: number }[]
+): number {
+  if (!gabarito || gabarito.length === 0) return 0;
+
+  const notasAlcancadas = new Set<number>();
+  let score = 0;
+
+  for (const [timeStr, userFreq] of Object.entries(scoreMap)) {
+    const time = parseFloat(timeStr);
+    if (isNaN(time) || userFreq <= 0) continue;
+
+    // Encontrar a nota do gabarito mais próxima dentro de ±0.15s
+    const expectedIndex = gabarito.findIndex(n => Math.abs(n.t - time) < 0.15);
+    if (expectedIndex === -1) continue;
+
+    // Cada nota só pode ser acertada uma vez
+    if (notasAlcancadas.has(expectedIndex)) continue;
+
+    const expected = gabarito[expectedIndex];
+    if (checkPitchMatch(userFreq, expected.f, TOLERANCIA_DIFICULDADE)) {
+      notasAlcancadas.add(expectedIndex);
+      score++;
+    }
+  }
+
+  return score;
 }
 
 export async function GET() {
@@ -119,6 +199,32 @@ export async function POST(request: Request) {
         state.config.micEnabled = false;
       }
       break;
+
+    case 'SUBMIT_SCORE_MAP': {
+      // Novo sistema de pontuação: recebe mapa de timestamps e calcula score no servidor
+      if (state.config.scoringEnabled === false) break;
+
+      const { playerId, scoreMap } = body;
+      if (!playerId || !scoreMap || !state.tocando) break;
+
+      const player = state.jogadores.find((j: any) => j.id === playerId);
+      if (!player) break;
+
+      // Carregar gabarito da música
+      const songId = state.tocando.folder || state.tocando.id;
+      const notasPath = PATHS.notasJson(songId);
+
+      if (fs.existsSync(notasPath)) {
+        try {
+          const gabarito = JSON.parse(fs.readFileSync(notasPath, 'utf-8'));
+          const score = calcularScoreFromMap(scoreMap, gabarito);
+          player.score = score;
+        } catch (e) {
+          console.error('Erro ao calcular score do mapa:', e);
+        }
+      }
+      break;
+    }
 
     case 'FINISH':
       if (state.tocando) {
@@ -220,20 +326,21 @@ export async function POST(request: Request) {
       }
       break;
 
-    case 'ADD_SCORE': {
-      if (state.config.scoringEnabled !== false) {
-        const player = state.jogadores.find((j: any) => j.id === body.playerId);
-        if (player) player.score += body.points;
-      }
-      break;
-    }
-
     case 'MOVE': {
       const { index, direction } = body;
       if (index >= 0 && index < state.fila.length && index + direction >= 0 && index + direction < state.fila.length) {
         const temp = state.fila[index];
         state.fila[index] = state.fila[index + direction];
         state.fila[index + direction] = temp;
+      }
+      break;
+    }
+
+    case 'SHUFFLE': {
+      // Fisher-Yates shuffle — embaralha a fila de forma uniforme
+      for (let i = state.fila.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [state.fila[i], state.fila[j]] = [state.fila[j], state.fila[i]];
       }
       break;
     }
@@ -252,10 +359,9 @@ export async function POST(request: Request) {
 
   saveState(state);
 
-  // Emitir notificação instantânea apenas para ações que precisam de resposta imediata.
-  // SYNC_TIME e ADD_SCORE são de alta frequência e propagam via file watcher (150ms).
-  // Emitir para estas causaria um loop de feedback ou spam excessivo.
-  const INSTANT_ACTIONS = ['TOGGLE_PLAY', 'PLAY', 'START_SONG', 'FINISH', 'CANCEL', 'ADD', 'REMOVE', 'MOVE', 'CLEAR_HISTORY', 'SET_CONFIG'];
+  // Emitir notificação instantânea para ações que precisam de resposta imediata.
+  // SYNC_TIME é de alta frequência e propaga via file watcher.
+  const INSTANT_ACTIONS = ['TOGGLE_PLAY', 'PLAY', 'START_SONG', 'FINISH', 'CANCEL', 'ADD', 'REMOVE', 'MOVE', 'SHUFFLE', 'CLEAR_HISTORY', 'SET_CONFIG', 'SUBMIT_SCORE_MAP'];
   if (INSTANT_ACTIONS.includes(body.action)) {
     liveEmitter.emit('state-change');
   }

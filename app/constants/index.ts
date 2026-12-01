@@ -4,11 +4,8 @@
 
 import type { AppConfig } from '../types';
 
-/** Tolerância de comparação de pitch (em semitons). Compartilhada entre PC e celular. */
+/** Tolerância de comparação de pitch (em semitons). Compartilhada entre cliente e servidor. */
 export const TOLERANCIA_DIFICULDADE = 2.5;
-
-/** Intervalo de envio de pontos em lote para o servidor (ms) */
-export const SCORE_SEND_INTERVAL_MS = 3000;
 
 /** Intervalo de atualização visual dos scores (ms) */
 export const VISUAL_UPDATE_INTERVAL_MS = 150;
@@ -21,12 +18,6 @@ export const PROCESSING_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** Delay de reconexão do SSE (ms) */
 export const SSE_RECONNECT_DELAY_MS = 2000;
-
-/** Intervalo de envio de pontos no celular (ms) */
-export const MOBILE_SCORE_SEND_INTERVAL_MS = 5000;
-
-/** Duração do combo counter antes de resetar (ms) */
-export const COMBO_RESET_DELAY_MS = 1200;
 
 /** Duração do popup de score antes de sumir (ms) */
 export const SCORE_POPUP_DURATION_MS = 900;
@@ -43,9 +34,8 @@ export const SERVER_SYNC_INTERVAL_S = 10;
 /** Intervalo do cronômetro invisível do celular (ms) */
 export const MOBILE_TIMER_INTERVAL_MS = 50;
 
-export const LIVE_PITCH_POST_INTERVAL_MS = 140;
-
-export const LIVE_PITCH_DELTA_THRESHOLD = 0.7;
+/** Margem de tempo após songDuration para auto-submit do scoreMap (s) */
+export const SCORE_SUBMIT_MARGIN_S = 1.5;
 
 /** Configuração padrão do app */
 export const DEFAULT_CONFIG: AppConfig = {

@@ -1,5 +1,6 @@
 "use client";
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { AppConfig, Dificuldade } from '../types';
 import type { FilaActions } from '../hooks/useFilaActions';
 import { api, type Etapa } from '@/lib/client/api';
@@ -72,7 +73,8 @@ export default function ConfigModal({ config, filaActions, onClose }: Props) {
     setMsgReproc(r?.ok ? `${r.total ?? 0} músicas na fila de processamento.` : r?.erro || 'Não foi possível iniciar.');
   };
 
-  return (
+  // portal no body: o pai tem backdrop-filter, que prende o `fixed` dentro dele
+  return createPortal(
     <div className="fixed inset-0 z-[300] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" onClick={onClose}>
       <div
         className="bg-zinc-900 border border-zinc-800 rounded-3xl w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scrollbar p-6 shadow-2xl"
@@ -151,6 +153,7 @@ export default function ConfigModal({ config, filaActions, onClose }: Props) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

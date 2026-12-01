@@ -67,6 +67,8 @@ export function usePlayerRegistration(modo: Modo, filaActions: FilaActions, stat
   // perfis guardados no aparelho
   useEffect(() => {
     const cel = ler<MobilePlayer | null>(CHAVE_CELULAR, null);
+    // localStorage só existe no navegador: lido depois da hidratação
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setMobilePlayer(cel);
     if (cel?.foto && cel.foto.length >= 60_000) {
       reduzirFoto(cel.foto).then(foto => {

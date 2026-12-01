@@ -47,18 +47,18 @@ export default function Biblioteca({
   return (
     <section>
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 md:mb-6 px-2 gap-3 md:gap-4 mt-1 md:mt-0">
-        <h2 className="text-lg md:text-xl font-bold text-zinc-400">
+        <h2 className="text-lg md:text-xl font-extrabold text-zinc-400">
           {query ? 'Resultados no PC' : 'Sua Biblioteca Local'}
         </h2>
 
         {!query && (
           <div className="flex items-center gap-1.5 md:gap-2 bg-zinc-950 p-1 md:p-1.5 rounded-lg md:rounded-xl border border-zinc-800">
-            <span className="text-[9px] md:text-[10px] font-black text-zinc-600 uppercase tracking-widest px-1.5 md:px-2 hidden sm:block">
+            <span className="text-[11px] md:text-xs font-bold text-zinc-600 uppercase tracking-widest px-1.5 md:px-2 hidden sm:block">
               Ordenar
             </span>
             <button
               onClick={() => onOrdemTipoChange('adicao')}
-              className={`flex items-center gap-1.5 md:gap-2 px-2.5 md:px-3 py-1.5 md:py-2 rounded-lg text-[10px] md:text-xs font-bold transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 md:gap-2 px-2.5 md:px-3 py-1.5 md:py-2 rounded-lg text-xs md:text-xs font-bold transition-all cursor-pointer ${
                 ordemTipo === 'adicao' ? 'bg-emerald-500/20 text-emerald-400' : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900'
               }`}
             >
@@ -66,7 +66,7 @@ export default function Biblioteca({
             </button>
             <button
               onClick={() => onOrdemTipoChange('alfabetica')}
-              className={`flex items-center gap-1.5 md:gap-2 px-2.5 md:px-3 py-1.5 md:py-2 rounded-lg text-[10px] md:text-xs font-bold transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 md:gap-2 px-2.5 md:px-3 py-1.5 md:py-2 rounded-lg text-xs md:text-xs font-bold transition-all cursor-pointer ${
                 ordemTipo === 'alfabetica' ? 'bg-emerald-500/20 text-emerald-400' : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900'
               }`}
             >
@@ -92,7 +92,7 @@ export default function Biblioteca({
         {items.map(item => (
           <div
             key={item.id}
-            className="group flex items-center justify-between p-3 md:p-4 bg-[#121214] hover:bg-[#18181b] rounded-xl md:rounded-2xl transition-colors border border-zinc-800/50 hover:border-zinc-700 cursor-default"
+            className="group flex items-center justify-between p-3 md:p-4 bg-zinc-900/70 backdrop-blur-sm hover:bg-zinc-850/80 rounded-xl md:rounded-2xl transition-colors border border-zinc-800/50 hover:border-zinc-700 cursor-default"
           >
             <div className="flex items-center gap-3 md:gap-4 min-w-0 flex-1">
               {item.capaUrl ? (
@@ -104,15 +104,15 @@ export default function Biblioteca({
               )}
               <div className="flex flex-col min-w-0">
                 <p className="font-bold text-sm md:text-base text-zinc-200 truncate leading-snug">{item.titulo}</p>
-                {item.artista && <p className="text-[11px] text-zinc-500 font-bold truncate leading-snug">{item.artista}</p>}
+                {item.artista && <p className="text-xs text-zinc-500 font-bold truncate leading-snug">{item.artista}</p>}
                 <div className="flex items-center gap-2 mt-0.5 min-w-0">
                   {item.leaderboard.length > 0 && (
-                    <p className="text-[10px] text-amber-500 font-black tracking-wider uppercase leading-none flex items-center gap-1 truncate">
+                    <p className="text-xs text-amber-500 font-bold tracking-wider uppercase leading-none flex items-center gap-1 truncate">
                       <Trophy className="w-3 h-3 shrink-0" /> {item.leaderboard[0].nome} ({item.leaderboard[0].v === 2 ? `${pts(item.leaderboard[0].score)} pts` : `${item.leaderboard[0].score}, antigo`})
                     </p>
                   )}
                   {(ROTULO_LETRA[item.letra] || item.letraStatus === 'suspeita') && (
-                    <span className={`text-[9px] font-black uppercase tracking-wider shrink-0 ${item.letraStatus === 'suspeita' ? 'text-amber-400' : 'text-zinc-600'}`}>
+                    <span className={`text-[11px] font-bold uppercase tracking-wider shrink-0 ${item.letraStatus === 'suspeita' ? 'text-amber-400' : 'text-zinc-600'}`}>
                       {item.letraStatus === 'suspeita' ? '⚠ conferir letra' : ROTULO_LETRA[item.letra]}
                     </span>
                   )}
@@ -155,11 +155,11 @@ export default function Biblioteca({
       {editingItem && (
         <div className="fixed inset-0 z-999 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm transition-opacity">
           <div className="bg-zinc-900 border border-zinc-800 rounded-3xl w-full max-w-md p-6 shadow-2xl relative overflow-hidden max-h-[92vh] overflow-y-auto custom-scrollbar">
-            <h3 className="text-lg font-black text-white mb-4">Editar Música</h3>
+            <h3 className="text-lg font-bold text-white mb-4">Editar Música</h3>
             
             <div className="flex flex-col gap-4">
               <div>
-                <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2">Título da Música</label>
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-widest block mb-2">Título da Música</label>
                 <input
                   type="text"
                   value={tempTitle}
@@ -170,7 +170,7 @@ export default function Biblioteca({
               </div>
 
               <div>
-                <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2">Artista</label>
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-widest block mb-2">Artista</label>
                 <input
                   type="text"
                   value={tempArtista}
@@ -184,7 +184,7 @@ export default function Biblioteca({
 
               {/* Gerenciamento de Ranking / Leaderboard */}
               <div className="border-t border-zinc-800/80 pt-4 mt-2">
-                <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2.5">Ranking Histórico</label>
+                <label className="text-xs font-bold text-zinc-500 uppercase tracking-widest block mb-2.5">Ranking Histórico</label>
                 {editingItem.leaderboard && editingItem.leaderboard.length > 0 ? (
                   <div className="flex flex-col gap-2 max-h-36 overflow-y-auto custom-scrollbar pr-1">
                     {editingItem.leaderboard.map((entry, index) => {
@@ -202,9 +202,9 @@ export default function Biblioteca({
                                 autoFocus
                               />
                             ) : (
-                              <span className="text-xs font-black text-zinc-200 truncate">{entry.nome}</span>
+                              <span className="text-xs font-bold text-zinc-200 truncate">{entry.nome}</span>
                             )}
-                            <span className="text-[9px] font-mono text-zinc-500 mt-0.5">{entry.v === 2 ? `${pts(entry.score)} pts` : `${entry.score} (sistema antigo)`}</span>
+                            <span className="text-[11px] font-mono text-zinc-500 mt-0.5">{entry.v === 2 ? `${pts(entry.score)} pts` : `${entry.score} (sistema antigo)`}</span>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {isEditingThis ? (
@@ -294,7 +294,7 @@ export default function Biblioteca({
                     })}
                   </div>
                 ) : (
-                  <p className="text-[10px] text-zinc-650 italic">Sem recordes para esta música ainda.</p>
+                  <p className="text-xs text-zinc-650 italic">Sem recordes para esta música ainda.</p>
                 )}
               </div>
 
@@ -353,7 +353,7 @@ export default function Biblioteca({
                 <svg className="w-12 h-12 text-red-500 mb-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                 </svg>
-                <h4 className="text-white font-black text-md mb-2">Excluir música permanentemente?</h4>
+                <h4 className="text-white font-bold text-md mb-2">Excluir música permanentemente?</h4>
                 <p className="text-xs text-zinc-400 mb-6 leading-relaxed max-w-[280px]">A pasta da música vai para a lixeira do Dolloke (UVR\lixeira) e some da biblioteca.</p>
                 <div className="flex gap-3 w-full">
                   <button

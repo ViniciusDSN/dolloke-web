@@ -15,7 +15,7 @@ export default function SearchForm({ query, onQueryChange, onSubmit, isSearching
     <form onSubmit={onSubmit} className="flex gap-3 md:gap-4">
       <input
         type="search"
-        className="flex-1 bg-[#121214] border border-zinc-800 text-white px-4 md:px-6 py-4 md:py-5 rounded-xl md:rounded-2xl focus:outline-none focus:border-emerald-500 transition-all text-base md:text-lg shadow-inner"
+        className="flex-1 bg-zinc-900/70 backdrop-blur-sm border border-zinc-800 text-white px-4 md:px-6 py-4 md:py-5 rounded-xl md:rounded-2xl focus:outline-none focus:border-emerald-500 transition-all text-base md:text-lg shadow-inner"
         placeholder="Buscar no YouTube..."
         value={query}
         onChange={(e) => onQueryChange(e.target.value)}

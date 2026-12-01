@@ -11,7 +11,7 @@ interface LetraManualModalProps {
 export default function LetraManualModal({ manualLyrics, onLyricsChange, onConfirm, onClose }: LetraManualModalProps) {
   return (
     <div className="fixed inset-0 z-300 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm fade-scale">
-      <div className="bg-[#18181b] w-full max-w-2xl rounded-2xl md:rounded-3xl border border-zinc-800 p-6 md:p-8 shadow-2xl">
+      <div className="bg-zinc-900 w-full max-w-2xl rounded-2xl md:rounded-3xl border border-zinc-800 p-6 md:p-8 shadow-2xl">
         <h2 className="text-xl md:text-2xl font-bold mb-2">Letra Manual</h2>
         <textarea
           className="w-full h-60 md:h-80 bg-zinc-900 border border-zinc-800 rounded-xl md:rounded-2xl p-4 md:p-6 text-zinc-100 focus:outline-none focus:border-emerald-500 mb-4 md:mb-6 custom-scrollbar resize-none font-sans"

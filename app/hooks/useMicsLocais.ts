@@ -38,7 +38,9 @@ export function useMicsLocais(o: Opcoes) {
   const ctxRef = useRef<AudioContext | null>(null);
   const aparelhos = useRef<Map<string, Aparelho>>(new Map());
   const opts = useRef(o);
-  opts.current = o;
+  useEffect(() => {
+    opts.current = o;
+  });
 
   // volume / efeitos do retorno
   const aplicar = () => {
@@ -58,6 +60,7 @@ export function useMicsLocais(o: Opcoes) {
   useEffect(() => {
     if (!o.ativo || !locais.length) return;
     let vivo = true;
+    const mapa = aparelhos.current;
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AC({ latencyHint: 'interactive' });
     ctxRef.current = ctx;
@@ -108,8 +111,8 @@ export function useMicsLocais(o: Opcoes) {
     return () => {
       vivo = false;
       detectores.forEach(d => d.parar());
-      for (const a of aparelhos.current.values()) a.stream.getTracks().forEach(t => t.stop());
-      aparelhos.current.clear();
+      for (const a of mapa.values()) a.stream.getTracks().forEach(t => t.stop());
+      mapa.clear();
       if (ctx.state !== 'closed') ctx.close();
       ctxRef.current = null;
     };

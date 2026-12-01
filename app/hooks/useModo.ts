@@ -16,11 +16,9 @@ export function useModo(): [Modo, (modo: Modo) => void] {
       (window.innerWidth < 768 || /Mobi|Android/i.test(navigator.userAgent));
 
     const saved = localStorage.getItem('dolloke_modo') as Modo | null;
-    if (saved) {
-      setModo(saved);
-    } else {
-      setModo(isMobile ? 'celular' : 'pc');
-    }
+    // só existe no navegador: lido depois da hidratação para não divergir do HTML do servidor
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setModo(saved || (isMobile ? 'celular' : 'pc'));
   }, []);
 
   // o servidor fica sabendo quais telas de TV/PC estão abertas

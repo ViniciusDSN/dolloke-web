@@ -1,5 +1,5 @@
 "use client";
-import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MotorAudio } from '@/lib/client/motorAudio';
 import { api } from '@/lib/client/api';
 import { formatTime, gerarLrc } from '@/lib/shared/lyrics';
@@ -59,7 +59,13 @@ function completar(linhas: Linha[], duracao: number): { t: number; text: string 
 
 export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Props) {
   const motorRef = useRef<MotorAudio | null>(null);
-  const [, forcar] = useReducer((x: number) => x + 1, 0);
+  // espelho do estado do motor (o motor avisa quando muda)
+  const [info, setInfo] = useState<{ estado: MotorAudio['estado'] | null; tocando: boolean; progresso: number; duracao: number }>({
+    estado: null,
+    tocando: false,
+    progresso: 0,
+    duracao: 0,
+  });
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [carregandoLetra, setCarregandoLetra] = useState(true);
   const [prox, setProx] = useState(0);
@@ -71,12 +77,14 @@ export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Pr
   const tempoRef = useRef<HTMLSpanElement>(null);
   const linhaRefs = useRef<(HTMLDivElement | null)[]>([]);
   const linhasRef = useRef(linhas);
-  linhasRef.current = linhas;
+  useEffect(() => {
+    linhasRef.current = linhas;
+  }, [linhas]);
 
   useEffect(() => {
     const m = new MotorAudio();
     motorRef.current = m;
-    m.onEstado = forcar;
+    m.onEstado = () => setInfo({ estado: m.estado, tocando: m.tocando, progresso: m.progresso, duracao: m.duracao });
     const base = `/api/media/${encodeURIComponent(songId)}`;
     m.carregar(`${base}/instrumental`, `${base}/vocal`);
     api.letra
@@ -91,8 +99,7 @@ export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Pr
     };
   }, [songId]);
 
-  const motor = motorRef.current;
-  const pronto = motor?.estado === 'pronto';
+  const pronto = info.estado === 'pronto';
 
   useEffect(() => {
     motorRef.current?.aplicarVolumes({ geral: 1, inst: 0.8, voc: 1, vocAtivo: guia, normalizacao: 1 });
@@ -138,7 +145,9 @@ export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Pr
   }, []);
 
   const proxRef = useRef(prox);
-  proxRef.current = prox;
+  useEffect(() => {
+    proxRef.current = prox;
+  }, [prox]);
   const marcar = useCallback(() => {
     const m = motorRef.current;
     if (!m || m.estado !== 'pronto') return;
@@ -182,7 +191,7 @@ export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Pr
   const salvar = async () => {
     if (!linhas.length) return;
     setSalvando(true);
-    const lrc = gerarLrc(completar(linhas, motor?.duracao || 0));
+    const lrc = gerarLrc(completar(linhas, info.duracao || 0));
     const r = await api.letra.salvar(songId, lrc, alinhar).catch(() => null);
     setSalvando(false);
     if (!r?.ok) {
@@ -204,8 +213,8 @@ export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Pr
         {/* topo */}
         <div className="p-4 md:p-5 border-b border-zinc-800 flex items-center gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-[9px] font-black text-emerald-500 uppercase tracking-[0.25em]">Sincronizar letra</p>
-            <h3 className="text-base md:text-lg font-black text-white truncate">{titulo}</h3>
+            <p className="text-[11px] font-bold text-emerald-500 uppercase tracking-[0.25em]">Sincronizar letra</p>
+            <h3 className="text-base md:text-lg font-bold text-white truncate">{titulo}</h3>
           </div>
           <button onClick={fechar} className="p-2 text-zinc-500 hover:text-white cursor-pointer" title="Fechar (Esc)">
             <X className="w-5 h-5" />
@@ -220,7 +229,7 @@ export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Pr
             className="w-10 h-10 rounded-full bg-white text-black flex items-center justify-center disabled:opacity-40 cursor-pointer"
             title="Tocar / pausar (P)"
           >
-            {motor?.tocando ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
+            {info.tocando ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
           </button>
           <button
             onClick={() => {
@@ -228,7 +237,7 @@ export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Pr
               setProx(0);
             }}
             disabled={!pronto}
-            className="h-10 px-3 rounded-full bg-zinc-800 text-zinc-300 text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+            className="h-10 px-3 rounded-full bg-zinc-800 text-zinc-300 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
             title="Voltar ao início e marcar tudo de novo"
           >
             <RotateCcw className="w-3.5 h-3.5" /> Do início
@@ -236,15 +245,15 @@ export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Pr
           <span ref={tempoRef} className="text-xs font-mono font-bold text-zinc-400 ml-1">
             0:00 / 0:00
           </span>
-          <label className="ml-auto flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-zinc-400 cursor-pointer select-none">
+          <label className="ml-auto flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-zinc-400 cursor-pointer select-none">
             <input type="checkbox" checked={guia} onChange={e => setGuia(e.target.checked)} className="w-4 h-4 accent-indigo-500" />
             Voz guia
           </label>
         </div>
 
         {!pronto && (
-          <div className="px-5 py-2 text-[11px] font-bold text-zinc-500">
-            {motor?.estado === 'erro' ? 'Não foi possível carregar o áudio.' : `Carregando a música... ${Math.round((motor?.progresso || 0) * 100)}%`}
+          <div className="px-5 py-2 text-xs font-bold text-zinc-500">
+            {info.estado === 'erro' ? 'Não foi possível carregar o áudio.' : `Carregando a música... ${Math.round((info.progresso || 0) * 100)}%`}
           </div>
         )}
 
@@ -272,7 +281,7 @@ export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Pr
                     e.stopPropagation();
                     if (l.t != null) tocarDe(l.t - 1.5);
                   }}
-                  className={`w-16 shrink-0 text-left text-[11px] font-mono font-bold ${l.t == null ? 'text-zinc-600' : fora ? 'text-red-400' : 'text-zinc-300 hover:text-white'}`}
+                  className={`w-16 shrink-0 text-left text-xs font-mono font-bold ${l.t == null ? 'text-zinc-600' : fora ? 'text-red-400' : 'text-zinc-300 hover:text-white'}`}
                   title="Ouvir a partir daqui"
                 >
                   {l.t == null ? '--:--' : `${formatTime(l.t)}.${String(Math.floor(((l.t % 1) * 10) + 1e-6))}`}
@@ -283,7 +292,7 @@ export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Pr
                       e.stopPropagation();
                       ajustar(i, -0.1);
                     }}
-                    className="w-6 h-6 rounded-md text-zinc-500 hover:text-white hover:bg-zinc-700 text-xs font-black cursor-pointer"
+                    className="w-6 h-6 rounded-md text-zinc-500 hover:text-white hover:bg-zinc-700 text-xs font-bold cursor-pointer"
                     title="0,1 s mais cedo"
                   >
                     −
@@ -293,7 +302,7 @@ export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Pr
                       e.stopPropagation();
                       ajustar(i, 0.1);
                     }}
-                    className="w-6 h-6 rounded-md text-zinc-500 hover:text-white hover:bg-zinc-700 text-xs font-black cursor-pointer"
+                    className="w-6 h-6 rounded-md text-zinc-500 hover:text-white hover:bg-zinc-700 text-xs font-bold cursor-pointer"
                     title="0,1 s mais tarde"
                   >
                     +
@@ -310,27 +319,27 @@ export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Pr
           <button
             onClick={marcar}
             disabled={!pronto || prox >= linhas.length}
-            className="w-full py-4 rounded-2xl bg-emerald-500 text-black font-black text-base uppercase tracking-wider disabled:opacity-40 active:scale-[0.98] transition-transform cursor-pointer"
+            className="w-full py-4 rounded-2xl bg-emerald-500 text-black font-bold text-base uppercase tracking-wider disabled:opacity-40 active:scale-[0.98] transition-transform cursor-pointer"
           >
             {prox >= linhas.length ? 'Todas marcadas' : `Marcar linha ${prox + 1} (espaço)`}
           </button>
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-[11px] font-bold text-zinc-400 cursor-pointer select-none flex-1 min-w-[200px]">
+            <label className="flex items-center gap-2 text-xs font-bold text-zinc-400 cursor-pointer select-none flex-1 min-w-[200px]">
               <input type="checkbox" checked={alinhar} onChange={e => setAlinhar(e.target.checked)} className="w-4 h-4 accent-emerald-500" />
               Depois acertar palavra por palavra (automático, leva ~1 min)
             </label>
-            <button onClick={fechar} className="px-5 py-3 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-black cursor-pointer">
+            <button onClick={fechar} className="px-5 py-3 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-bold cursor-pointer">
               Cancelar
             </button>
             <button
               onClick={salvar}
               disabled={salvando || !linhas.length}
-              className="px-6 py-3 rounded-xl bg-white text-black text-xs font-black disabled:opacity-40 cursor-pointer"
+              className="px-6 py-3 rounded-xl bg-white text-black text-xs font-bold disabled:opacity-40 cursor-pointer"
             >
               {salvando ? 'Salvando...' : 'Salvar'}
             </button>
           </div>
-          <p className="text-[10px] text-zinc-500 leading-snug">
+          <p className="text-xs text-zinc-500 leading-snug">
             Aperte espaço quando cada linha começar a ser cantada. Clique numa linha para marcar a partir dela; clique no tempo para ouvir dali.
           </p>
         </div>

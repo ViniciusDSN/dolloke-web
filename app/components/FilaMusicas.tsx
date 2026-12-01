@@ -21,14 +21,14 @@ export default function FilaMusicas({ fila, jobs, filaActions }: FilaMusicasProp
   const jobPorId = new Map(jobs.map(j => [j.id, j]));
 
   return (
-    <div className="bg-[#121214] rounded-4xl md:rounded-[2.5rem] p-5 md:p-8 border border-zinc-800 shadow-xl">
-      <h2 className="text-xl md:text-2xl font-black border-b border-zinc-800 pb-4 md:pb-6 mb-4 md:mb-6 text-white flex items-center gap-3">
+    <div className="bg-zinc-900/70 backdrop-blur-sm rounded-4xl md:rounded-[2.5rem] p-5 md:p-8 border border-zinc-800 shadow-xl">
+      <h2 className="text-xl md:text-2xl font-extrabold border-b border-zinc-800 pb-4 md:pb-6 mb-4 md:mb-6 text-white flex items-center gap-3">
         Fila de Músicas
         {fila.length > 0 && <span className="text-xs font-bold bg-zinc-800 text-zinc-400 px-2.5 py-1 rounded-full">{fila.length}</span>}
         {fila.length >= 2 && (
           <button
             onClick={() => filaActions.shuffleQueue()}
-            className="ml-auto text-[10px] font-black uppercase tracking-wider text-zinc-400 bg-zinc-800 hover:bg-zinc-700 hover:text-white px-3 py-1.5 rounded-xl transition-all cursor-pointer active:scale-95 flex items-center gap-1.5"
+            className="ml-auto text-xs font-bold uppercase tracking-wider text-zinc-400 bg-zinc-800 hover:bg-zinc-700 hover:text-white px-3 py-1.5 rounded-xl transition-all cursor-pointer active:scale-95 flex items-center gap-1.5"
             title="Embaralhar fila"
           >
             🔀 Embaralhar
@@ -60,7 +60,7 @@ export default function FilaMusicas({ fila, jobs, filaActions }: FilaMusicasProp
               }`}
             >
               <div className="flex gap-3 md:gap-4 items-center">
-                <span className="text-zinc-600 font-black text-lg md:text-xl w-5 md:w-6 text-center">{index + 1}</span>
+                <span className="text-zinc-600 font-bold text-lg md:text-xl w-5 md:w-6 text-center">{index + 1}</span>
                 {item.capaUrl ? (
                   <img src={item.capaUrl} className="w-12 h-12 md:w-14 md:h-14 object-cover rounded-lg md:rounded-xl shadow-sm" alt="" />
                 ) : (
@@ -68,7 +68,7 @@ export default function FilaMusicas({ fila, jobs, filaActions }: FilaMusicasProp
                 )}
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-sm truncate text-zinc-200">{item.titulo}</p>
-                  {item.artista && <p className="text-[11px] text-zinc-500 font-bold truncate">{item.artista}</p>}
+                  {item.artista && <p className="text-xs text-zinc-500 font-bold truncate">{item.artista}</p>}
                   <div className="flex items-center gap-2 mt-1.5">
                     {isError ? (
                       <div className="w-2 h-2 rounded-full bg-red-500" />
@@ -76,7 +76,7 @@ export default function FilaMusicas({ fila, jobs, filaActions }: FilaMusicasProp
                       <div className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
                     ) : null}
                     <p
-                      className={`text-[9px] md:text-[10px] font-black uppercase tracking-widest truncate ${
+                      className={`text-[11px] md:text-xs font-bold uppercase tracking-widest truncate ${
                         isError ? 'text-red-400' : item.status === 'pronto' ? 'text-emerald-500' : 'text-amber-500'
                       }`}
                     >
@@ -93,7 +93,7 @@ export default function FilaMusicas({ fila, jobs, filaActions }: FilaMusicasProp
               </div>
 
               {isError && (item.erro || job?.erro) && (
-                <p className="mt-3 mx-1 text-[10px] md:text-xs text-red-300/80 bg-red-950/40 p-3 rounded-lg border border-red-900/30 leading-relaxed break-words">
+                <p className="mt-3 mx-1 text-xs md:text-xs text-red-300/80 bg-red-950/40 p-3 rounded-lg border border-red-900/30 leading-relaxed break-words">
                   {item.erro || job?.erro}
                 </p>
               )}

@@ -35,12 +35,12 @@ export default function Historico() {
   if (itens.length === 0) return null;
 
   return (
-    <div className="bg-[#121214] rounded-4xl md:rounded-[2.5rem] p-5 md:p-8 border border-zinc-800 shadow-xl relative">
+    <div className="bg-zinc-900/70 backdrop-blur-sm rounded-4xl md:rounded-[2.5rem] p-5 md:p-8 border border-zinc-800 shadow-xl relative">
       <div className="flex justify-between items-center border-b border-zinc-800 pb-3 md:pb-4 mb-4 md:mb-6">
-        <h2 className="text-lg md:text-xl font-black text-white">Já Tocaram</h2>
+        <h2 className="text-lg md:text-xl font-extrabold text-white">Já Tocaram</h2>
         <button
           onClick={() => setShowConfirm(true)}
-          className="text-[10px] font-bold text-zinc-500 hover:text-red-400 bg-zinc-950 hover:bg-red-500/10 border border-zinc-800 hover:border-red-500/20 px-3 py-1.5 rounded-lg transition-all cursor-pointer"
+          className="text-xs font-bold text-zinc-500 hover:text-red-400 bg-zinc-950 hover:bg-red-500/10 border border-zinc-800 hover:border-red-500/20 px-3 py-1.5 rounded-lg transition-all cursor-pointer"
           title="Limpar histórico"
         >
           Limpar
@@ -60,17 +60,17 @@ export default function Historico() {
               <div className="flex-1 min-w-0">
                 <p className="font-bold text-xs md:text-sm text-zinc-400 truncate">{item.titulo}</p>
                 {melhor && melhor.score > 0 ? (
-                  <p className="text-[9px] md:text-[10px] text-amber-500 font-bold mt-1 flex items-center gap-1 truncate">
+                  <p className="text-[11px] md:text-xs text-amber-500 font-bold mt-1 flex items-center gap-1 truncate">
                     <Trophy className="w-3 h-3 shrink-0" /> {melhor.nome} ·{' '}
                     {melhor.v === 2 ? `${pts(melhor.score)} pts${melhor.pct != null ? ` · ${melhor.pct}%` : ''}` : `${melhor.score} (antigo)`}
                   </p>
                 ) : (
                   item.jogadores.length > 0 && (
-                    <p className="text-[9px] md:text-[10px] text-zinc-600 font-bold mt-1 truncate">{item.jogadores.map(j => j.nome).join(', ')}</p>
+                    <p className="text-[11px] md:text-xs text-zinc-600 font-bold mt-1 truncate">{item.jogadores.map(j => j.nome).join(', ')}</p>
                   )
                 )}
               </div>
-              <span className="text-[9px] font-mono text-zinc-600 shrink-0">{quando(item.data)}</span>
+              <span className="text-[11px] font-mono text-zinc-600 shrink-0">{quando(item.data)}</span>
             </div>
           );
         })}
@@ -79,7 +79,7 @@ export default function Historico() {
       {showConfirm && (
         <div className="fixed inset-0 z-999 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div className="bg-zinc-900 border border-zinc-800 rounded-3xl w-full max-w-sm p-6 shadow-2xl text-center">
-            <h4 className="text-white font-black text-md mb-2">Limpar o histórico?</h4>
+            <h4 className="text-white font-bold text-md mb-2">Limpar o histórico?</h4>
             <p className="text-xs text-zinc-400 mb-6 leading-relaxed">Some a lista de músicas já cantadas. Os recordes de cada música continuam.</p>
             <div className="flex gap-3 w-full">
               <button onClick={() => setShowConfirm(false)} className="flex-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 py-3 rounded-xl font-bold text-xs cursor-pointer">

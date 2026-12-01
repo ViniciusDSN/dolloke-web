@@ -4,8 +4,9 @@ import type { LetraData, LetraLinha } from '@/lib/shared/types';
 import { linhaAtiva } from '@/lib/shared/lyrics';
 
 // ==========================================
-// LETRA AO VIVO
-// Linha atual muda pelo React (poucas vezes por minuto); o preenchimento da
+// LETRA AO VIVO (karaokê clássico, 4 linhas)
+// anterior (pequena) · atual (grande, preenche palavra por palavra) · próxima · a seguinte (pequena)
+// A linha atual muda pelo React (poucas vezes por minuto); o preenchimento da
 // palavra é feito direto no elemento a cada quadro (30 fps), sem re-render.
 // ==========================================
 
@@ -20,7 +21,13 @@ interface Props {
 
 const PAUSA_MIN = 6; // s sem cantar para mostrar a barra de pausa
 
-export default function LetraAoVivo({ letra, getPos, tocando, isTV, duracao, carregando }: Props) {
+const TAMANHO = {
+  atual: 'text-[clamp(1.9rem,4vw,4.4rem)] leading-[1.12]',
+  proxima: 'text-[clamp(1.4rem,2.9vw,3.2rem)] leading-tight',
+  pequena: 'text-[clamp(1.05rem,2vw,2.3rem)] leading-tight',
+};
+
+export default function LetraAoVivo({ letra, getPos, duracao, carregando }: Props) {
   const linhas = useMemo<LetraLinha[]>(() => {
     if (!letra) return [];
     const off = letra.offset || 0;
@@ -34,24 +41,22 @@ export default function LetraAoVivo({ letra, getPos, tocando, isTV, duracao, car
 
   const [idx, setIdx] = useState(-1);
   const [pausa, setPausa] = useState(false);
-  const idxRef = useRef(-1);
-  const pausaRef = useRef(false);
   const palavrasRef = useRef<(HTMLSpanElement | null)[]>([]);
-  const progRef = useRef<number[]>([]);
   const barraRef = useRef<HTMLDivElement>(null);
   const planoRef = useRef<HTMLDivElement>(null);
   const getPosRef = useRef(getPos);
-  getPosRef.current = getPos;
 
   useEffect(() => {
-    idxRef.current = -1;
-    setIdx(-1);
-  }, [linhas]);
+    getPosRef.current = getPos;
+  }, [getPos]);
 
   // laço de animação
   useEffect(() => {
     let raf = 0;
     let ultimo = 0;
+    let idxAtual = -2;
+    let pausaAtual = false;
+    let prog: number[] = [];
     const passo = (agora: number) => {
       raf = requestAnimationFrame(passo);
       if (agora - ultimo < 31) return; // ~30 fps bastam para o preenchimento
@@ -67,9 +72,9 @@ export default function LetraAoVivo({ letra, getPos, tocando, isTV, duracao, car
       if (!linhas.length) return;
 
       const i = linhaAtiva(linhas, pos);
-      if (i !== idxRef.current) {
-        idxRef.current = i;
-        progRef.current = [];
+      if (i !== idxAtual) {
+        idxAtual = i;
+        prog = [];
         setIdx(i);
       }
 
@@ -81,8 +86,8 @@ export default function LetraAoVivo({ letra, getPos, tocando, isTV, duracao, car
           const w = l.words[k];
           const p = pos >= w.e ? 1 : pos <= w.t ? 0 : (pos - w.t) / Math.max(0.01, w.e - w.t);
           const r = Math.round(p * 50) / 50;
-          if (progRef.current[k] !== r && spans[k]) {
-            progRef.current[k] = r;
+          if (prog[k] !== r && spans[k]) {
+            prog[k] = r;
             spans[k]!.style.setProperty('--p', String(r));
           }
         }
@@ -98,23 +103,23 @@ export default function LetraAoVivo({ letra, getPos, tocando, isTV, duracao, car
         const f = Math.max(0, Math.min(1, (pos - ini) / Math.max(0.1, prox.t - ini)));
         if (barraRef.current) barraRef.current.style.transform = `scaleX(${f.toFixed(3)})`;
       }
-      if (emPausa !== pausaRef.current) {
-        pausaRef.current = emPausa;
+      if (emPausa !== pausaAtual) {
+        pausaAtual = emPausa;
         setPausa(emPausa);
       }
     };
     raf = requestAnimationFrame(passo);
     return () => cancelAnimationFrame(raf);
-  }, [linhas, letra?.textoPlano, duracao, tocando]);
+  }, [linhas, letra?.textoPlano, duracao]);
 
   if (carregando) {
-    return <p className="text-zinc-500 text-lg md:text-xl font-bold animate-pulse">Carregando a letra...</p>;
+    return <p className="text-zinc-300 text-xl md:text-2xl font-semibold animate-pulse">Carregando a letra...</p>;
   }
 
   if (letra?.textoPlano) {
     return (
       <div ref={planoRef} className="w-full h-full overflow-y-hidden p-4 max-w-3xl">
-        <p className="text-zinc-300 leading-relaxed whitespace-pre-wrap font-medium text-center tv-lyric-text py-[40vh]">
+        <p className="text-zinc-100 leading-relaxed whitespace-pre-wrap font-medium text-center tv-lyric-text py-[40vh]">
           {letra.textoPlano}
         </p>
       </div>
@@ -122,57 +127,58 @@ export default function LetraAoVivo({ letra, getPos, tocando, isTV, duracao, car
   }
 
   if (!linhas.length) {
-    return <p className="text-zinc-500 text-lg md:text-xl font-bold">Sem letra cadastrada</p>;
+    return <p className="text-zinc-300 text-xl md:text-2xl font-semibold">Sem letra cadastrada</p>;
   }
 
-  const base = `text-center py-1.5 w-full whitespace-normal break-words tracking-tight leading-tight font-black ${
-    isTV ? 'tv-lyric-text' : 'text-xl md:text-2xl lg:text-3xl xl:text-4xl'
-  }`;
-  const visiveis: number[] = [];
-  for (let k = Math.max(0, idx - 2); k <= Math.min(linhas.length - 1, idx + 3); k++) visiveis.push(k);
-  if (idx < 0) for (let k = 0; k < Math.min(linhas.length, 4); k++) if (!visiveis.includes(k)) visiveis.push(k);
+  const slots: { k: number; papel: 'anterior' | 'atual' | 'proxima' | 'seguinte' }[] = [
+    { k: idx - 1, papel: 'anterior' },
+    { k: idx, papel: 'atual' },
+    { k: idx + 1, papel: 'proxima' },
+    { k: idx + 2, papel: 'seguinte' },
+  ];
 
   return (
-    <div className={`flex flex-col items-center w-full ${isTV ? 'px-8 xl:px-16 gap-3' : 'px-2 md:px-8 gap-4'}`}>
-      {visiveis.map(k => {
-        const l = linhas[k];
-        const diff = k - idx;
-        const ativa = diff === 0;
-        const mostrarPausa = pausa && diff === 1;
-        let cls = '';
-        if (ativa) cls = 'opacity-100';
-        else if (diff < 0) cls = `text-zinc-500 ${diff === -2 ? 'opacity-20' : 'opacity-50'}`;
-        else cls = `text-zinc-400 ${diff >= 3 ? 'opacity-20' : diff === 2 ? 'opacity-40' : 'opacity-70'}`;
+    <div className="flex flex-col items-center w-full px-4 md:px-10 font-display">
+      {slots.map(({ k, papel }) => {
+        const l = k >= 0 ? linhas[k] : undefined;
+        const mostrarPausa = pausa && papel === 'proxima';
+        const base = 'w-full text-center whitespace-normal break-words tracking-tight font-extrabold';
         return (
-          <div key={k} className="w-full flex flex-col items-center">
+          <div key={papel} className="w-full flex flex-col items-center">
             {mostrarPausa && (
-              <div className="w-full flex flex-col items-center my-4 opacity-80">
-                <span className={`text-zinc-500 font-black tracking-[0.3em] uppercase mb-2 ${isTV ? 'text-xs md:text-sm' : 'text-[10px]'}`}>
-                  Pausa instrumental
-                </span>
-                <div className={`${isTV ? 'w-48 md:w-80 h-2 md:h-3' : 'w-40 md:w-60 h-2'} bg-zinc-800/80 rounded-full overflow-hidden`}>
-                  <div ref={barraRef} className="h-full w-full bg-emerald-400 rounded-full origin-left" style={{ transform: 'scaleX(0)' }} />
+              <div className="w-full flex flex-col items-center my-3">
+                <span className="text-zinc-200 font-semibold tracking-[0.3em] uppercase mb-2 text-xs md:text-sm">Pausa instrumental</span>
+                <div className="w-48 md:w-80 h-2.5 md:h-3 bg-white/15 rounded-full overflow-hidden">
+                  <div ref={barraRef} className="h-full w-full bg-emerald-500 rounded-full origin-left" style={{ transform: 'scaleX(0)' }} />
                 </div>
               </div>
             )}
-            {ativa && l.words?.length ? (
-              <p className={`${base} ${cls}`}>
-                {l.words.map((w, wi) => (
-                  <React.Fragment key={wi}>
-                    <span
-                      ref={el => {
-                        palavrasRef.current[wi] = el;
-                      }}
-                      className="palavra"
-                    >
-                      {w.w}
-                    </span>
-                    {wi < l.words!.length - 1 ? ' ' : ''}
-                  </React.Fragment>
-                ))}
+            {!l ? (
+              <p className={`${base} ${papel === 'atual' ? TAMANHO.atual : papel === 'proxima' ? TAMANHO.proxima : TAMANHO.pequena} invisible`}>.</p>
+            ) : papel === 'atual' ? (
+              <p className={`${base} ${TAMANHO.atual} py-1 drop-shadow-[0_5px_0_rgba(40,8,80,0.55)]`}>
+                {l.words?.length ? (
+                  l.words.map((w, wi) => (
+                    <React.Fragment key={`${k}-${wi}`}>
+                      <span
+                        ref={el => {
+                          palavrasRef.current[wi] = el;
+                        }}
+                        className="palavra"
+                      >
+                        {w.w}
+                      </span>
+                      {wi < l.words!.length - 1 ? ' ' : ''}
+                    </React.Fragment>
+                  ))
+                ) : (
+                  <span className="text-emerald-500">{l.text}</span>
+                )}
               </p>
+            ) : papel === 'proxima' ? (
+              <p className={`${base} ${TAMANHO.proxima} text-white/85 py-1 drop-shadow-[0_3px_0_rgba(40,8,80,0.5)]`}>{l.text}</p>
             ) : (
-              <p className={`${base} ${cls} ${ativa ? 'lyric-active drop-shadow-[0_0_14px_rgba(16,185,129,0.45)]' : ''}`}>{l.text}</p>
+              <p className={`${base} ${TAMANHO.pequena} text-white/45 py-0.5 ${papel === 'anterior' ? 'mb-2' : 'mt-1'}`}>{l.text}</p>
             )}
           </div>
         );

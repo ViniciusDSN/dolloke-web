@@ -9,6 +9,7 @@ import { LIVE_SEND_INTERVAL_MS } from '@/lib/shared/constants';
 import { formatTime } from '@/lib/shared/lyrics';
 import type { GraficoAfinacao } from '@/lib/client/grafico';
 import GraficoAfinacaoView from './GraficoAfinacao';
+import { Capa, FundoCapa } from './Palco';
 import { AlertCircle, Flame, Loader2, Pause, Play, SkipForward, SlidersHorizontal, User } from 'lucide-react';
 
 // ==========================================
@@ -30,13 +31,13 @@ const pts = (n: number) => Math.round(n).toLocaleString('pt-BR');
 
 /** Atraso do microfone deste aparelho (ms), guardado no próprio celular */
 function useLatencia(padrao: number): [number, (v: number) => void] {
-  const [v, setV] = useState(padrao);
-  useEffect(() => {
+  const [v, setV] = useState(() => {
     try {
-      const s = localStorage.getItem(CHAVE_LATENCIA);
-      if (s !== null && Number.isFinite(Number(s))) setV(Number(s));
+      const s = typeof localStorage !== 'undefined' ? localStorage.getItem(CHAVE_LATENCIA) : null;
+      if (s !== null && Number.isFinite(Number(s))) return Number(s);
     } catch { /* sem armazenamento */ }
-  }, []);
+    return padrao;
+  });
   const salvar = useCallback((n: number) => {
     const x = Math.max(0, Math.min(600, Math.round(n)));
     setV(x);
@@ -104,9 +105,11 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
   const ultimoAcertoRef = useRef(0);
   const graficoRef = useRef<GraficoAfinacao | null>(null);
   const latRef = useRef(latencia);
-  latRef.current = latencia;
   const faseRef = useRef(fase);
-  faseRef.current = fase;
+  useEffect(() => {
+    latRef.current = latencia;
+    faseRef.current = fase;
+  }, [latencia, fase]);
   const notasRef = useRef<NotaAlvo[]>([]);
   const enviouRef = useRef(false);
 
@@ -259,7 +262,9 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
   }, [playerId, scoring]);
 
   useEffect(() => {
-    if (fase === 'resultado') enviar();
+    if (fase !== 'resultado') return;
+    const t = setTimeout(enviar, 0);
+    return () => clearTimeout(t);
   }, [fase, enviar]);
 
   // --- controles ---
@@ -282,57 +287,60 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
   if (fase === 'resultado') {
     const pronto = noServidor?.enviou;
     return (
-      <div className="min-h-screen bg-[#09090b] flex flex-col items-center justify-center gap-5 p-6 text-center font-sans">
-        <Avatar foto={foto} nome={jogador.nome} destaque={!!pronto} />
-        <h3 className="text-base font-black text-white">{jogador.nome}</h3>
-        {!scoring ? (
-          <p className="text-zinc-400 text-sm font-bold">Valeu por cantar!</p>
-        ) : pronto ? (
-          <>
-            <div className="bg-zinc-900/60 border border-zinc-800 px-6 py-4 rounded-2xl">
-              <p className="text-[9px] font-black text-zinc-500 uppercase tracking-widest mb-1">Pontuação final</p>
-              <p className="text-4xl font-black text-emerald-400 tracking-tight">{pts(noServidor?.score ?? 0)}</p>
-              {noServidor?.pct != null && <p className="text-xs text-zinc-400 font-bold mt-1">{noServidor.pct}% das notas certas</p>}
-            </div>
-            <p className="text-zinc-500 text-xs font-bold uppercase tracking-widest">Veja o pódio na TV!</p>
-            {Math.abs(atrasoMedido) >= 0.1 && (
-              <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-3 max-w-xs text-left">
-                <p className="text-[11px] text-zinc-400 leading-snug">
-                  Sua voz chegou {Math.round(Math.abs(atrasoMedido) * 1000)} ms {atrasoMedido > 0 ? 'atrasada' : 'adiantada'}. A
-                  pontuação já compensou; ajustar deixa o gráfico e o &quot;Perfeito!&quot; mais certos nas próximas.
-                </p>
-                <button
-                  onClick={() => setLatencia(latencia + atrasoMedido * 1000)}
-                  className="mt-2 w-full bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] font-black uppercase tracking-wider py-2 rounded-xl cursor-pointer"
-                >
-                  Ajustar este celular ({latencia} → {Math.max(0, Math.min(600, Math.round(latencia + atrasoMedido * 1000)))} ms)
-                </button>
+      <div className="min-h-screen relative overflow-hidden flex flex-col items-center justify-center gap-5 p-6 text-center text-white">
+        <FundoCapa capaUrl={tocando.capaUrl} />
+        <div className="relative z-10 flex flex-col items-center gap-5 w-full max-w-sm">
+          <Avatar foto={foto} nome={jogador.nome} cor={noServidor?.cor} destaque={!!pronto} />
+          <h3 className="font-display text-2xl font-extrabold">{jogador.nome}</h3>
+          {!scoring ? (
+            <p className="text-white/80 text-lg font-semibold">Valeu por cantar!</p>
+          ) : pronto ? (
+            <>
+              <div className="bg-white/15 backdrop-blur-sm px-8 py-5 rounded-[1.75rem] w-full">
+                <p className="text-sm font-semibold text-white/75 uppercase tracking-[0.2em] mb-1">Pontuação final</p>
+                <p className="font-display text-6xl font-extrabold text-emerald-500 tabular-nums drop-shadow-[0_4px_0_rgba(40,8,80,0.45)]">{pts(noServidor?.score ?? 0)}</p>
+                {noServidor?.pct != null && <p className="text-base text-white/85 font-semibold mt-1">{noServidor.pct}% das notas certas</p>}
               </div>
-            )}
-          </>
-        ) : (
-          <div className="flex flex-col items-center gap-3">
-            {envio === 'falhou' ? (
-              <>
-                <p className="text-red-400 text-sm font-bold flex items-center gap-1.5"><AlertCircle className="w-4 h-4" /> Não consegui enviar sua voz</p>
-                <button
-                  onClick={() => {
-                    enviouRef.current = false;
-                    enviar();
-                  }}
-                  className="bg-emerald-500 text-black px-5 py-2.5 rounded-full font-black text-xs uppercase tracking-wider cursor-pointer"
-                >
-                  Tentar de novo
-                </button>
-              </>
-            ) : (
-              <>
-                <Loader2 className="w-6 h-6 text-emerald-400 animate-spin" />
-                <p className="text-zinc-400 text-sm font-bold">Calculando sua pontuação...</p>
-              </>
-            )}
-          </div>
-        )}
+              <p className="bg-white/15 rounded-full px-5 py-2 font-semibold">Veja o pódio na TV!</p>
+              {Math.abs(atrasoMedido) >= 0.1 && (
+                <div className="bg-zinc-950/50 rounded-[1.5rem] p-4 text-left w-full">
+                  <p className="text-sm text-white/80 leading-snug">
+                    Sua voz chegou {Math.round(Math.abs(atrasoMedido) * 1000)} ms {atrasoMedido > 0 ? 'atrasada' : 'adiantada'}. A
+                    pontuação já compensou; ajustar deixa o gráfico e o &quot;Perfeito!&quot; mais certos nas próximas.
+                  </p>
+                  <button
+                    onClick={() => setLatencia(latencia + atrasoMedido * 1000)}
+                    className="mt-3 w-full bg-white/15 hover:bg-white/25 text-white text-sm font-semibold py-3 rounded-full cursor-pointer"
+                  >
+                    Ajustar este celular ({latencia} → {Math.max(0, Math.min(600, Math.round(latencia + atrasoMedido * 1000)))} ms)
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="flex flex-col items-center gap-3">
+              {envio === 'falhou' ? (
+                <>
+                  <p className="text-red-300 text-base font-semibold flex items-center gap-1.5"><AlertCircle className="w-5 h-5" /> Não consegui enviar sua voz</p>
+                  <button
+                    onClick={() => {
+                      enviouRef.current = false;
+                      enviar();
+                    }}
+                    className="bg-emerald-500 text-zinc-950 px-7 py-3 rounded-full font-display font-extrabold text-lg cursor-pointer"
+                  >
+                    Tentar de novo
+                  </button>
+                </>
+              ) : (
+                <>
+                  <Loader2 className="w-8 h-8 text-emerald-500 animate-spin" />
+                  <p className="text-white/85 text-lg font-semibold">Calculando sua pontuação...</p>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     );
   }
@@ -341,188 +349,85 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
   // CANTANDO
   // ==========================================
   return (
-    <div className="min-h-screen bg-[#09090b] flex flex-col justify-start gap-4 p-4 overflow-y-auto font-sans relative">
+    <div className="min-h-screen relative overflow-hidden text-white">
+      <FundoCapa capaUrl={tocando.capaUrl} />
       <div
-        className={`absolute inset-0 transition-opacity duration-200 pointer-events-none ${acertando ? 'opacity-100' : 'opacity-0'}`}
-        style={{ background: 'radial-gradient(circle at center, rgba(16,185,129,0.22) 0%, transparent 70%)' }}
+        className={`absolute inset-0 z-[1] transition-opacity duration-200 pointer-events-none ${acertando ? 'opacity-100' : 'opacity-0'}`}
+        style={{ background: 'radial-gradient(circle at 50% 35%, rgba(255,230,0,0.28) 0%, transparent 65%)' }}
       />
 
-      {/* Música */}
-      <div className="relative z-10 flex items-center gap-3 bg-zinc-900/60 border border-zinc-800 p-3 rounded-2xl">
-        <div className="w-14 h-14 rounded-xl overflow-hidden border border-zinc-800 bg-zinc-950 shrink-0">
-          {tocando.capaUrl ? (
-            <img src={tocando.capaUrl} className="w-full h-full object-cover" alt="Capa" />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-zinc-600 font-black text-[8px] tracking-wider">DOLLOKE</div>
-          )}
-        </div>
-        <div className="min-w-0 flex-1">
-          <span className="text-[8px] font-black text-emerald-500 uppercase tracking-[0.3em]">Tocando</span>
-          <h2 className="text-sm font-black text-white truncate">{tocando.titulo}</h2>
-          {tocando.artista && <p className="text-[11px] text-zinc-500 font-bold truncate">{tocando.artista}</p>}
-        </div>
-      </div>
-
-      {/* Cantor + placar */}
-      <div className="relative z-10 flex flex-col items-center gap-3">
-        <div className="relative">
-          <Avatar foto={foto} nome={jogador.nome} destaque={acertando} />
-          {scoring && acertando && (
-            <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-emerald-500 text-black text-[8px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full shadow-lg flex items-center gap-0.5 whitespace-nowrap">
-              Perfeito! <Flame className="w-2.5 h-2.5" />
-            </div>
-          )}
-        </div>
-        <h3 className="text-sm font-black text-white tracking-tight leading-none">{jogador.nome}</h3>
-
-        {scoring ? (
-          <div className="bg-zinc-900/60 border border-zinc-800/80 px-4 py-2.5 rounded-2xl flex flex-col items-center gap-1.5 w-full max-w-[240px]">
-            <span className="text-[8px] font-black text-zinc-500 uppercase tracking-widest leading-none">Sua pontuação</span>
-            <span className="text-2xl font-black text-emerald-400 leading-none tracking-tighter">{pts(placar.score)}</span>
-            <div className="w-full bg-zinc-950 h-1 rounded-full overflow-hidden">
-              <div className="bg-emerald-400 h-full rounded-full transition-all duration-300" style={{ width: `${placar.pct}%` }} />
-            </div>
-            <div className="flex justify-between w-full text-[9px] font-bold text-zinc-500 px-1 leading-none">
-              <span>{placar.pct}% das notas</span>
-              <span className="text-zinc-400">{status}</span>
-            </div>
+      <div className="relative z-10 flex flex-col gap-4 p-4 pb-8 max-w-md mx-auto">
+        {/* Música */}
+        <div className="flex items-center gap-3">
+          <Capa url={tocando.capaUrl} className="w-16 h-16 rounded-2xl -rotate-[4deg] border-4 border-white shrink-0" />
+          <div className="min-w-0 flex-1">
+            <span className="text-xs font-semibold text-white/75 uppercase tracking-[0.25em]">Tocando</span>
+            <h2 className="font-display text-xl font-extrabold truncate leading-tight">{tocando.titulo}</h2>
+            {tocando.artista && <p className="text-sm text-white/75 font-semibold truncate">{tocando.artista}</p>}
           </div>
-        ) : (
-          <p className="text-[10px] text-zinc-500 font-bold tracking-wider uppercase">Pontuação desligada</p>
-        )}
-      </div>
-
-      {/* Gráfico de afinação */}
-      {scoring && notas.length > 0 && (
-        <div className="relative z-10 h-32 rounded-2xl overflow-hidden border border-zinc-800 bg-[#0b0b0e]">
-          <GraficoAfinacaoView
-            notas={notas}
-            jogadores={[{ id: playerId, cor: noServidor?.cor || '#10b981' }]}
-            getPos={() => canal.posicao()}
-            tocando={tocandoAgora}
-            tolerancia={TOLERANCIA_SEMITONS[config.dificuldade] ?? 1}
-            onGrafico={g => {
-              graficoRef.current = g;
-            }}
-          />
-        </div>
-      )}
-
-      {/* Controles */}
-      <div className="relative z-10 bg-zinc-900/60 border border-zinc-800/80 p-3.5 rounded-2xl flex flex-col gap-2.5">
-        <div className="flex justify-between items-center px-1">
-          <span className="text-[8px] font-black text-zinc-500 uppercase tracking-widest">Controles</span>
-          {!tocandoAgora && !aguardandoInicio && (
-            <span className="text-[8px] font-black bg-amber-500/10 border border-amber-500/20 text-amber-500 px-1.5 py-0.5 rounded-md animate-pulse">PAUSADO</span>
-          )}
         </div>
 
-        <LinhaTempo duracao={tocando.duracao || 0} />
-
-        <div className="flex gap-2">
-          <button
-            onClick={alternar}
-            disabled={aguardandoInicio}
-            className={`flex-1 py-3 px-3 rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer font-black text-[10px] uppercase tracking-wider active:scale-95 ${
-              aguardandoInicio
-                ? 'bg-zinc-900 text-zinc-600 border border-zinc-800/50 opacity-50 cursor-not-allowed'
-                : !tocandoAgora
-                  ? 'bg-emerald-500 text-black'
-                  : 'bg-zinc-950 border border-zinc-800 text-zinc-300'
-            }`}
-          >
-            {aguardandoInicio ? (
-              <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Começando...</>
-            ) : !tocandoAgora ? (
-              <><Play className="w-3.5 h-3.5 fill-current" /> Tocar</>
-            ) : (
-              <><Pause className="w-3.5 h-3.5 fill-current" /> Pausar</>
+        {/* Cantor + placar */}
+        <div className="flex flex-col items-center gap-3 mt-2">
+          <div className="relative">
+            <Avatar foto={foto} nome={jogador.nome} cor={noServidor?.cor} destaque={acertando} />
+            {scoring && acertando && (
+              <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 bg-emerald-500 text-zinc-950 text-sm font-display font-extrabold px-3.5 py-1 rounded-full shadow-lg flex items-center gap-1 whitespace-nowrap">
+                Perfeito! <Flame className="w-4 h-4" />
+              </div>
             )}
-          </button>
-          <button
-            onClick={pular}
-            className="flex-1 bg-red-500/10 border border-red-500/20 text-red-400 py-3 px-3 rounded-xl flex items-center justify-center gap-2 cursor-pointer font-black text-[10px] uppercase tracking-wider active:scale-95"
-          >
-            <SkipForward className="w-3.5 h-3.5 fill-current" /> Pular
-          </button>
-        </div>
+          </div>
+          <h3 className="font-display text-xl font-extrabold mt-1">{jogador.nome}</h3>
 
-        <div className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border h-10 ${config.vocalsEnabled ? 'bg-indigo-950/20 border-indigo-900/40' : 'bg-zinc-950 border-zinc-800'}`}>
-          <label className="flex shrink-0 items-center gap-2 cursor-pointer select-none">
-            <input type="checkbox" checked={config.vocalsEnabled} onChange={e => enviarCfg({ vocalsEnabled: e.target.checked })} className="w-4 h-4 accent-indigo-500" />
-            <span className={`text-[9px] font-black uppercase tracking-wider ${config.vocalsEnabled ? 'text-indigo-400' : 'text-zinc-500'}`}>Guia</span>
-          </label>
-          <input
-            type="range" min="0" max="1" step="0.05" disabled={!config.vocalsEnabled} value={volVoc}
-            onChange={e => setVol(v => ({ ...v, voc: parseFloat(e.currentTarget.value) }))}
-            onPointerUp={e => {
-              enviarCfg({ vocVolume: parseFloat(e.currentTarget.value) });
-              setTimeout(() => setVol(v => ({ ...v, voc: undefined })), 800);
-            }}
-            className={`flex-1 h-1 ${config.vocalsEnabled ? 'accent-indigo-400' : 'opacity-30 pointer-events-none'}`}
-          />
-          <span className="text-[9px] font-mono font-bold w-8 text-zinc-400">{Math.round(volVoc * 100)}%</span>
-        </div>
-
-        <div className="flex items-center gap-2.5 bg-zinc-950 px-3 py-2 rounded-xl border border-zinc-800 h-10">
-          <span className="text-[9px] font-black text-zinc-500 uppercase tracking-wider">Geral</span>
-          <input
-            type="range" min="0" max="1" step="0.05" value={volGeral}
-            onChange={e => setVol(v => ({ ...v, geral: parseFloat(e.currentTarget.value) }))}
-            onPointerUp={e => {
-              enviarCfg({ volumeGeral: parseFloat(e.currentTarget.value) });
-              setTimeout(() => setVol(v => ({ ...v, geral: undefined })), 800);
-            }}
-            className="flex-1 h-1 accent-emerald-500"
-          />
-          <span className="text-[9px] font-mono font-bold text-zinc-300 w-8">{Math.round(volGeral * 100)}%</span>
-        </div>
-
-        <button
-          onClick={() => setAjustes(a => !a)}
-          className="flex items-center justify-center gap-1.5 text-[9px] font-black uppercase tracking-wider text-zinc-500 py-1 cursor-pointer"
-        >
-          <SlidersHorizontal className="w-3 h-3" /> {ajustes ? 'Esconder ajustes' : 'Ajustes do microfone'}
-        </button>
-        {ajustes && (
-          <div className="flex flex-col gap-1.5 bg-zinc-950 border border-zinc-800 rounded-xl p-3">
-            <div className="flex items-center gap-2.5">
-              <span className="text-[9px] font-black text-zinc-500 uppercase tracking-wider shrink-0">Atraso</span>
-              <input
-                type="range" min="0" max="600" step="10" value={latencia}
-                onChange={e => setLatencia(parseFloat(e.currentTarget.value))}
-                className="flex-1 h-1 accent-amber-500"
-              />
-              <span className="text-[9px] font-mono font-bold text-zinc-300 w-12 text-right">{latencia} ms</span>
+          {scoring ? (
+            <div className="bg-white/15 backdrop-blur-sm px-5 py-4 rounded-[1.75rem] flex flex-col items-center gap-2 w-full">
+              <span className="text-xs font-semibold text-white/75 uppercase tracking-[0.2em]">Sua pontuação</span>
+              <span className="font-display text-5xl font-extrabold text-emerald-500 leading-none tabular-nums drop-shadow-[0_4px_0_rgba(40,8,80,0.45)]">{pts(placar.score)}</span>
+              <div className="w-full bg-zinc-950/50 h-2.5 rounded-full overflow-hidden mt-1">
+                <div className="bg-emerald-500 h-full rounded-full transition-all duration-300" style={{ width: `${placar.pct}%` }} />
+              </div>
+              <div className="flex justify-between w-full text-sm font-semibold text-white/80 px-1">
+                <span>{placar.pct}% das notas</span>
+                <span>{status}</span>
+              </div>
             </div>
-            <p className="text-[10px] text-zinc-500 leading-snug">
-              Só deste celular. Se o &quot;Perfeito!&quot; aparece depois de você cantar a nota, aumente. A pontuação final já corrige até 0,3 s sozinha.
-            </p>
+          ) : (
+            <p className="bg-white/15 rounded-full px-4 py-1.5 text-sm font-semibold">Pontuação desligada</p>
+          )}
+        </div>
+
+        {/* Gráfico de afinação */}
+        {scoring && notas.length > 0 && (
+          <div className="h-36 rounded-[1.5rem] overflow-hidden bg-zinc-950/40">
+            <GraficoAfinacaoView
+              notas={notas}
+              jogadores={[{ id: playerId, cor: noServidor?.cor || '#ffe600' }]}
+              getPos={() => canal.posicao()}
+              tocando={tocandoAgora}
+              tolerancia={TOLERANCIA_SEMITONS[config.dificuldade] ?? 1}
+              onGrafico={g => {
+                graficoRef.current = g;
+              }}
+            />
           </div>
         )}
-      </div>
 
-      {/* Estado do microfone */}
-      <div className="relative z-10">
+        {/* Estado do microfone */}
         {estadoMic === 'tocar_para_ligar' ? (
           <button
             onClick={() => continuarRef.current?.()}
-            className="w-full py-3 rounded-full bg-emerald-500 text-black font-black text-[10px] uppercase tracking-widest cursor-pointer"
+            className="w-full py-4 rounded-full bg-emerald-500 text-zinc-950 font-display font-extrabold text-lg cursor-pointer shadow-[0_6px_0_rgba(0,0,0,0.25)]"
           >
             Toque para ligar o microfone
           </button>
         ) : (
           <div
-            className={`w-full py-2.5 rounded-full flex items-center justify-center gap-2 ${
-              estadoMic === 'ativo'
-                ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400'
-                : estadoMic === 'sem_permissao'
-                  ? 'bg-red-500/10 border border-red-500/30 text-red-400'
-                  : 'bg-zinc-900/50 border border-zinc-800 text-zinc-500'
+            className={`w-full py-2.5 px-4 rounded-full flex items-center justify-center gap-2 text-sm font-semibold ${
+              estadoMic === 'ativo' ? 'bg-emerald-500/20 text-emerald-300' : estadoMic === 'sem_permissao' ? 'bg-red-500/25 text-red-200' : 'bg-white/10 text-white/75'
             }`}
           >
-            <div className={`w-1.5 h-1.5 rounded-full ${estadoMic === 'ativo' ? 'bg-emerald-500 animate-pulse' : 'bg-zinc-600'}`} />
-            <span className="font-bold text-[8px] tracking-widest uppercase">
+            <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${estadoMic === 'ativo' ? 'bg-emerald-500 animate-pulse' : 'bg-white/40'}`} />
+            <span className="text-center">
               {!scoring
                 ? 'Pontuação desligada'
                 : estadoMic === 'ativo'
@@ -535,21 +440,101 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
             </span>
           </div>
         )}
+
+        {/* Controles */}
+        <div className="bg-zinc-950/45 backdrop-blur-sm p-4 rounded-[1.75rem] flex flex-col gap-3">
+          <div className="flex justify-between items-center px-1">
+            <span className="text-xs font-semibold text-white/70 uppercase tracking-[0.2em]">Controles</span>
+            {!tocandoAgora && !aguardandoInicio && (
+              <span className="text-xs font-semibold bg-amber-500 text-zinc-950 px-2.5 py-0.5 rounded-full animate-pulse">Pausado</span>
+            )}
+          </div>
+
+          <LinhaTempo duracao={tocando.duracao || 0} />
+
+          <div className="flex gap-2">
+            <button
+              onClick={alternar}
+              disabled={aguardandoInicio}
+              className={`flex-1 py-3.5 rounded-full flex items-center justify-center gap-2 transition-all cursor-pointer font-semibold text-base active:scale-95 ${
+                aguardandoInicio ? 'bg-white/10 text-white/50 cursor-not-allowed' : !tocandoAgora ? 'bg-emerald-500 text-zinc-950' : 'bg-white/15 text-white'
+              }`}
+            >
+              {aguardandoInicio ? (
+                <><Loader2 className="w-4 h-4 animate-spin" /> Começando...</>
+              ) : !tocandoAgora ? (
+                <><Play className="w-4 h-4 fill-current" /> Tocar</>
+              ) : (
+                <><Pause className="w-4 h-4 fill-current" /> Pausar</>
+              )}
+            </button>
+            <button onClick={pular} className="flex-1 bg-red-500/85 text-white py-3.5 rounded-full flex items-center justify-center gap-2 cursor-pointer font-semibold text-base active:scale-95">
+              <SkipForward className="w-4 h-4 fill-current" /> Pular
+            </button>
+          </div>
+
+          <div className={`flex items-center gap-3 px-4 rounded-full h-12 ${config.vocalsEnabled ? 'bg-indigo-500/25' : 'bg-white/10'}`}>
+            <label className="flex shrink-0 items-center gap-2 cursor-pointer select-none">
+              <input type="checkbox" checked={config.vocalsEnabled} onChange={e => enviarCfg({ vocalsEnabled: e.target.checked })} className="w-4 h-4 accent-indigo-500" />
+              <span className={`text-sm font-semibold ${config.vocalsEnabled ? 'text-indigo-300' : 'text-white/70'}`}>Guia</span>
+            </label>
+            <input
+              type="range" min="0" max="1" step="0.05" disabled={!config.vocalsEnabled} value={volVoc}
+              onChange={e => setVol(v => ({ ...v, voc: parseFloat(e.currentTarget.value) }))}
+              onPointerUp={e => {
+                enviarCfg({ vocVolume: parseFloat(e.currentTarget.value) });
+                setTimeout(() => setVol(v => ({ ...v, voc: undefined })), 800);
+              }}
+              className={`flex-1 h-1 ${config.vocalsEnabled ? 'accent-indigo-400' : 'opacity-30 pointer-events-none'}`}
+            />
+            <span className="text-sm font-mono font-bold w-11 text-right text-white/80">{Math.round(volVoc * 100)}%</span>
+          </div>
+
+          <div className="flex items-center gap-3 bg-white/10 px-4 rounded-full h-12">
+            <span className="text-sm font-semibold text-white/70">Geral</span>
+            <input
+              type="range" min="0" max="1" step="0.05" value={volGeral}
+              onChange={e => setVol(v => ({ ...v, geral: parseFloat(e.currentTarget.value) }))}
+              onPointerUp={e => {
+                enviarCfg({ volumeGeral: parseFloat(e.currentTarget.value) });
+                setTimeout(() => setVol(v => ({ ...v, geral: undefined })), 800);
+              }}
+              className="flex-1 h-1 accent-emerald-500"
+            />
+            <span className="text-sm font-mono font-bold text-white/80 w-11 text-right">{Math.round(volGeral * 100)}%</span>
+          </div>
+
+          <button onClick={() => setAjustes(a => !a)} className="flex items-center justify-center gap-1.5 text-sm font-semibold text-white/70 py-1 cursor-pointer">
+            <SlidersHorizontal className="w-4 h-4" /> {ajustes ? 'Esconder ajustes' : 'Ajustes do microfone'}
+          </button>
+          {ajustes && (
+            <div className="flex flex-col gap-2 bg-white/10 rounded-[1.25rem] p-4">
+              <div className="flex items-center gap-3">
+                <span className="text-sm font-semibold text-white/70 shrink-0">Atraso</span>
+                <input type="range" min="0" max="600" step="10" value={latencia} onChange={e => setLatencia(parseFloat(e.currentTarget.value))} className="flex-1 h-1 accent-amber-500" />
+                <span className="text-sm font-mono font-bold text-white/80 w-16 text-right">{latencia} ms</span>
+              </div>
+              <p className="text-sm text-white/70 leading-snug">
+                Só deste celular. Se o &quot;Perfeito!&quot; aparece depois de você cantar a nota, aumente. A pontuação final já corrige até 0,3 s sozinha.
+              </p>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
-function Avatar({ foto, nome, destaque }: { foto: string | null; nome: string; destaque: boolean }) {
+function Avatar({ foto, nome, cor, destaque }: { foto: string | null; nome: string; cor?: string; destaque: boolean }) {
   return (
-    <div className={`w-20 h-20 rounded-full border-4 overflow-hidden bg-zinc-900 transition-all duration-200 ${destaque ? 'border-emerald-400 scale-105' : 'border-zinc-800'}`}>
-      {foto ? (
-        <img src={foto} className="w-full h-full object-cover" alt={nome} />
-      ) : (
-        <div className="w-full h-full flex items-center justify-center">
-          <User className="w-8 h-8 text-zinc-500" />
-        </div>
-      )}
+    <div className={`rounded-full p-1.5 bg-white shadow-[0_8px_0_rgba(0,0,0,0.2)] transition-transform duration-200 ${destaque ? 'scale-110' : ''}`}>
+      <div className="w-24 h-24 rounded-full overflow-hidden flex items-center justify-center" style={{ backgroundColor: cor || '#ffe600' }}>
+        {foto ? (
+          <img src={foto} className="w-full h-full object-cover" alt={nome} />
+        ) : (
+          <User className="w-10 h-10 text-zinc-950" />
+        )}
+      </div>
     </div>
   );
 }
@@ -580,9 +565,9 @@ function LinhaTempo({ duracao }: { duracao: number }) {
   };
 
   return (
-    <div className="flex items-center gap-2.5 bg-zinc-950 px-2.5 py-1.5 rounded-xl border border-zinc-800/80 h-10">
-      <span ref={texto} className="text-[9px] font-mono font-bold text-zinc-400 shrink-0">0:00 / 0:00</span>
-      <div className="flex-1 relative flex items-center h-4">
+    <div className="flex items-center gap-3 px-1 h-10">
+      <span ref={texto} className="text-sm font-semibold tabular-nums text-white/85 shrink-0">0:00 / 0:00</span>
+      <div className="flex-1 relative flex items-center h-5">
         <input
           ref={input}
           type="range"
@@ -601,7 +586,7 @@ function LinhaTempo({ duracao }: { duracao: number }) {
           onPointerUp={e => soltar(parseFloat(e.currentTarget.value))}
           className="absolute w-full h-full opacity-0 z-10 cursor-pointer"
         />
-        <div className="w-full bg-zinc-800 h-1 rounded-full overflow-hidden">
+        <div className="w-full bg-white/20 h-2.5 rounded-full overflow-hidden">
           <div ref={barra} className="h-full w-full bg-emerald-500 rounded-full origin-left" style={{ transform: 'scaleX(0)' }} />
         </div>
       </div>

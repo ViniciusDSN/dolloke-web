@@ -20,8 +20,6 @@ import Historico from './components/Historico';
 import RegistroJogadorModal from './components/RegistroJogadorModal';
 import LetraManualModal from './components/LetraManualModal';
 import LobbyScreen from './components/LobbyScreen';
-import LeftSidebar from './components/LeftSidebar';
-import RightSidebar from './components/RightSidebar';
 import MobileBottomBar from './components/MobileBottomBar';
 import KaraokePlayer from './components/KaraokePlayer';
 
@@ -134,7 +132,7 @@ export default function Home() {
   // ==========================================
   if (!state || !config) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex flex-col items-center justify-center gap-4 text-zinc-500 font-sans">
+      <div className="min-h-screen bg-transparent flex flex-col items-center justify-center gap-4 text-zinc-500 font-sans">
         <div className="w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
         <p className="font-bold text-sm">Conectando ao Dolloke...</p>
       </div>
@@ -148,27 +146,22 @@ export default function Home() {
     const telaModo = modo as 'tv' | 'pc';
     if (tocando.fase === 'lobby') {
       return (
-        <div className="h-screen w-full bg-black flex gap-4 p-4 overflow-hidden font-sans">
-          <LeftSidebar jogadores={jogadores} modo={modo} onEncerrar={() => filaActions.cancel()} isTV={modo === 'tv'} status="Pronto!" />
-          <div className="flex-1 flex flex-col items-center justify-center bg-zinc-900/40 border border-zinc-800 rounded-2xl p-4 md:p-8 min-w-0 overflow-y-auto custom-scrollbar">
-            <LobbyScreen
-              tocando={tocando}
-              jogadores={jogadores}
-              modo={modo}
-              filaActions={filaActions}
-              onAbrirRegistro={registration.abrirRegistro}
-              config={config}
-              cantoresLocais={registration.localPlayers}
-              onEditarLocal={registration.abrirEditarPerfil}
-            />
-          </div>
-          <RightSidebar fila={fila} tocando={tocando} isPlaying={false} isTV={modo === 'tv'} />
-        </div>
+        <LobbyScreen
+          tocando={tocando}
+          jogadores={jogadores}
+          fila={fila}
+          modo={modo}
+          filaActions={filaActions}
+          onAbrirRegistro={registration.abrirRegistro}
+          config={config}
+          cantoresLocais={registration.localPlayers}
+          onEditarLocal={registration.abrirEditarPerfil}
+        />
       );
     }
 
     return (
-      <div className="h-screen w-full bg-black flex overflow-hidden font-sans">
+      <div className="h-screen w-full flex overflow-hidden font-sans">
         <KaraokePlayer key={tocando.filaId} tocando={tocando} jogadores={jogadores} modo={telaModo} config={config} fila={fila} />
       </div>
     );
@@ -204,14 +197,14 @@ export default function Home() {
   );
 
   return (
-    <div className="min-h-screen bg-[#09090b] text-zinc-100 font-sans p-3 md:p-8 flex flex-col md:flex-row gap-6 md:gap-8 pb-32">
+    <div className="min-h-screen bg-transparent text-zinc-100 font-sans p-3 md:p-8 flex flex-col md:flex-row gap-6 md:gap-8 pb-32">
       <div className="flex-1 flex flex-col gap-5 md:gap-6 min-w-0">
         <Header modo={modo} onModoChange={alterarModo} config={config} filaActions={filaActions} conectado={conectado} />
 
         {modo !== 'celular' && hasPronto && !tocando && (
           <button
             onClick={handleCantar}
-            className="w-full bg-emerald-500 text-black py-6 md:py-8 rounded-4xl md:rounded-[2.5rem] font-black text-xl md:text-3xl hover:scale-[1.02] active:scale-95 transition-all shadow-[0_20px_50px_rgba(16,185,129,0.3)] cursor-pointer uppercase tracking-widest flex items-center justify-center gap-3"
+            className="w-full bg-emerald-500 text-black py-6 md:py-8 rounded-4xl md:rounded-[2.5rem] font-black text-xl md:text-3xl hover:scale-[1.02] active:scale-95 transition-all shadow-[0_20px_50px_rgba(255,230,0,0.3)] cursor-pointer uppercase tracking-widest flex items-center justify-center gap-3"
           >
             Cantar Agora <Mic className="w-6 h-6 md:w-8 md:h-8" />
           </button>

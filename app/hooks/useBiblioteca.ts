@@ -24,12 +24,13 @@ export function useBiblioteca(query: string) {
   }, []);
 
   useEffect(() => {
-    carregar();
+    const primeira = setTimeout(carregar, 0);
     const off = canal.on('library', () => {
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(carregar, 300);
     });
     return () => {
+      clearTimeout(primeira);
       off();
       if (timer.current) clearTimeout(timer.current);
     };

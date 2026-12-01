@@ -25,11 +25,11 @@ export default function Header({ modo, onModoChange, config, filaActions, conect
   const scoringEnabled = config?.scoringEnabled !== false;
 
   return (
-    <div className="bg-[#121214] p-3 md:p-4 rounded-2xl md:rounded-3xl border border-zinc-800 shadow-lg flex flex-col lg:flex-row justify-between items-center gap-4">
+    <div className="bg-zinc-900/70 backdrop-blur-sm p-3 md:p-4 rounded-2xl md:rounded-3xl border border-zinc-800 shadow-lg flex flex-col lg:flex-row justify-between items-center gap-4">
       <div className="flex items-center gap-3">
-        <h1 className="text-2xl md:text-3xl font-black text-white tracking-tighter">DOLLOKE</h1>
+        <h1 className="text-2xl md:text-3xl font-extrabold text-emerald-500 tracking-tight">DOLLOKE</h1>
         {!conectado && (
-          <span className="text-[9px] font-black uppercase tracking-widest text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-1 rounded-md animate-pulse">
+          <span className="text-[11px] font-bold uppercase tracking-widest text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-1 rounded-md animate-pulse">
             Reconectando...
           </span>
         )}
@@ -38,7 +38,7 @@ export default function Header({ modo, onModoChange, config, filaActions, conect
         {filaActions && config && (
           <button
             onClick={() => setAbrirConfig(true)}
-            className={`flex items-center gap-2 px-3 py-2.5 md:py-3 rounded-xl border h-11 md:h-12 text-[10px] md:text-xs font-black uppercase tracking-wider cursor-pointer transition-colors ${
+            className={`flex items-center gap-2 px-3 py-2.5 md:py-3 rounded-xl border h-11 md:h-12 text-xs md:text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors ${
               scoringEnabled ? 'bg-emerald-950/20 border-emerald-900/40 text-emerald-400' : 'bg-zinc-950 border-zinc-800 text-zinc-500'
             }`}
             title="Configurações"
@@ -53,7 +53,7 @@ export default function Header({ modo, onModoChange, config, filaActions, conect
             <button
               key={key}
               onClick={() => onModoChange(key)}
-              className={`px-3 md:px-4 py-2.5 md:py-3 rounded-lg md:rounded-xl font-black text-xs md:text-sm transition-all flex items-center gap-1.5 md:gap-2 cursor-pointer border ${
+              className={`px-3 md:px-4 py-2.5 md:py-3 rounded-lg md:rounded-xl font-bold text-xs md:text-sm transition-all flex items-center gap-1.5 md:gap-2 cursor-pointer border ${
                 modo === key ? ativo : 'border-transparent text-zinc-500 hover:text-zinc-300'
               }`}
             >

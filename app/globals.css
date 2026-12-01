@@ -1,27 +1,82 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
 @import "tailwindcss";
 
 :root {
-  --background: #09090b;
-  --foreground: #fafafa;
-  --accent: #10b981;
-  --accent-glow: rgba(16, 185, 129, 0.4);
+  --background: #120a24;
+  --foreground: #ffffff;
+  --accent: #ffe600;
+  --accent-glow: rgba(255, 230, 0, 0.35);
+  --cor-wipe: #ffe600;
+}
+
+/* ==========================================
+   TEMA FESTA COLORIDA
+   Os nomes zinc/emerald/indigo continuam no código, mas apontam para a paleta nova:
+   zinc = roxo-noite, emerald = amarelo da festa, indigo = rosa, sky = ciano.
+   ========================================== */
+@theme {
+  --color-zinc-50: #faf7ff;
+  --color-zinc-100: #f3edff;
+  --color-zinc-200: #e4d9fa;
+  --color-zinc-300: #cdbdee;
+  --color-zinc-350: #bba9e3;
+  --color-zinc-400: #a893d4;
+  --color-zinc-500: #8571b5;
+  --color-zinc-600: #64528f;
+  --color-zinc-650: #574780;
+  --color-zinc-700: #483a72;
+  --color-zinc-750: #3d3065;
+  --color-zinc-800: #322657;
+  --color-zinc-850: #2a1f4b;
+  --color-zinc-900: #211840;
+  --color-zinc-950: #170f30;
+
+  --color-emerald-300: #fff27a;
+  --color-emerald-400: #fff03d;
+  --color-emerald-500: #ffe600;
+  --color-emerald-600: #e6c900;
+  --color-emerald-900: #4d4300;
+  --color-emerald-950: #2b2600;
+
+  --color-indigo-300: #ff9cc4;
+  --color-indigo-400: #ff6aa6;
+  --color-indigo-500: #ff3d8b;
+  --color-indigo-600: #e62673;
+  --color-indigo-900: #4d0f29;
+  --color-indigo-950: #2e0718;
+
+  --color-sky-400: #4deeff;
+  --color-sky-500: #00e5ff;
+
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.35rem;
+  --radius-3xl: 1.85rem;
+  --radius-4xl: 2.25rem;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: 'Inter', var(--font-geist-sans), system-ui, sans-serif;
+  --font-sans: var(--font-fredoka), system-ui, sans-serif;
+  --font-display: var(--font-bricolage), var(--font-fredoka), system-ui, sans-serif;
   --font-mono: var(--font-geist-mono);
 }
 
 body {
-  background: var(--background);
+  background-color: var(--background);
+  background-image:
+    radial-gradient(ellipse 70% 55% at 0% 0%, rgba(120, 40, 255, 0.28), transparent 70%),
+    radial-gradient(ellipse 60% 50% at 100% 100%, rgba(255, 40, 140, 0.18), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 100% 0%, rgba(255, 140, 0, 0.10), transparent 70%);
+  background-attachment: fixed;
   color: var(--foreground);
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: var(--font-fredoka), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+
+/* títulos e letra usam a fonte de destaque */
+h1, h2, .font-display { font-family: var(--font-bricolage), var(--font-fredoka), sans-serif; }
 
 /* ==========================================
    SCROLLBAR CUSTOM
@@ -33,11 +88,11 @@ body {
   background: transparent;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: #27272a;
+  background: #322657;
   border-radius: 10px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: #483a72;
 }
 
 /* ==========================================
@@ -68,7 +123,7 @@ body {
     box-shadow: 0 0 8px var(--accent-glow);
   }
   50% {
-    box-shadow: 0 0 25px var(--accent-glow), 0 0 50px rgba(16, 185, 129, 0.15);
+    box-shadow: 0 0 25px var(--accent-glow), 0 0 50px rgba(255, 230, 0, 0.15);
   }
 }
 
@@ -190,7 +245,7 @@ body {
    SELECTION & FOCUS
    ========================================== */
 ::selection {
-  background: rgba(16, 185, 129, 0.3);
+  background: rgba(255, 61, 139, 0.45);
   color: white;
 }
 
@@ -214,7 +269,7 @@ input[type="range"]::-webkit-slider-thumb {
 input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 4px;
-  background: #27272a;
+  background: #322657;
 }
 
 /* ==========================================
@@ -266,7 +321,7 @@ input[type="range"]::-webkit-slider-runnable-track {
    ========================================== */
 .palavra {
   --p: 0;
-  background-image: linear-gradient(90deg, var(--cor-wipe, #34d399) calc(var(--p) * 100%), #ffffff calc(var(--p) * 100%));
+  background-image: linear-gradient(90deg, var(--cor-wipe, #ffe600) calc(var(--p) * 100%), #ffffff calc(var(--p) * 100%));
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -274,7 +329,7 @@ input[type="range"]::-webkit-slider-runnable-track {
 }
 
 .palavra-cantada {
-  -webkit-text-fill-color: var(--cor-wipe, #34d399);
-  color: var(--cor-wipe, #34d399);
+  -webkit-text-fill-color: var(--cor-wipe, #ffe600);
+  color: var(--cor-wipe, #ffe600);
   background-image: none;
 }

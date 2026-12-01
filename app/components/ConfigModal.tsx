@@ -29,7 +29,7 @@ function Chave({ ligado, onChange, titulo, dica }: { ligado: boolean; onChange: 
     <label className="flex items-center justify-between gap-4 py-3 cursor-pointer select-none">
       <div>
         <p className="text-sm font-bold text-zinc-200">{titulo}</p>
-        {dica && <p className="text-[11px] text-zinc-500 leading-snug">{dica}</p>}
+        {dica && <p className="text-xs text-zinc-500 leading-snug">{dica}</p>}
       </div>
       <input type="checkbox" checked={ligado} onChange={e => onChange(e.target.checked)} className="sr-only" />
       <span className={`relative w-11 h-6 rounded-full shrink-0 transition-colors ${ligado ? 'bg-emerald-500' : 'bg-zinc-700'}`}>
@@ -47,7 +47,7 @@ function Deslizante({ titulo, dica, valor, onCommit }: { titulo: string; dica: s
         <p className="text-sm font-bold text-zinc-200">{titulo}</p>
         <span className="text-xs font-mono font-bold text-zinc-300">{v} ms</span>
       </div>
-      <p className="text-[11px] text-zinc-500 leading-snug mb-2">{dica}</p>
+      <p className="text-xs text-zinc-500 leading-snug mb-2">{dica}</p>
       <input
         type="range" min="0" max="600" step="10" value={v}
         onChange={e => setV(parseInt(e.target.value, 10))}
@@ -79,7 +79,7 @@ export default function ConfigModal({ config, filaActions, onClose }: Props) {
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-2">
-          <h2 className="text-xl font-black text-white">Configurações</h2>
+          <h2 className="text-xl font-extrabold text-white">Configurações</h2>
           <button onClick={onClose} className="p-2 text-zinc-500 hover:text-white cursor-pointer" title="Fechar">
             <X className="w-5 h-5" />
           </button>
@@ -95,12 +95,12 @@ export default function ConfigModal({ config, filaActions, onClose }: Props) {
                 <button
                   key={d.v}
                   onClick={() => set({ dificuldade: d.v })}
-                  className={`py-2.5 rounded-xl border text-xs font-black cursor-pointer ${
+                  className={`py-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
                     config.dificuldade === d.v ? 'bg-emerald-500/15 border-emerald-500 text-emerald-400' : 'bg-zinc-950 border-zinc-800 text-zinc-400'
                   }`}
                 >
                   {d.nome}
-                  <span className="block text-[9px] font-bold opacity-70 mt-0.5">{d.dica}</span>
+                  <span className="block text-[11px] font-bold opacity-70 mt-0.5">{d.dica}</span>
                 </button>
               ))}
             </div>
@@ -124,7 +124,7 @@ export default function ConfigModal({ config, filaActions, onClose }: Props) {
 
           <div className="py-3">
             <p className="text-sm font-bold text-zinc-200">Reprocessar a biblioteca</p>
-            <p className="text-[11px] text-zinc-500 leading-snug mb-2">Atualiza as músicas antigas para o processamento novo, sem baixar de novo.</p>
+            <p className="text-xs text-zinc-500 leading-snug mb-2">Atualiza as músicas antigas para o processamento novo, sem baixar de novo.</p>
             <div className="flex flex-col gap-1.5 mb-3">
               {ETAPAS.map(e => (
                 <label key={e.v} className="flex items-start gap-2.5 cursor-pointer select-none">
@@ -143,11 +143,11 @@ export default function ConfigModal({ config, filaActions, onClose }: Props) {
             <button
               onClick={reprocessarTudo}
               disabled={!etapas.length}
-              className="w-full py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-zinc-100 text-xs font-black uppercase tracking-wider cursor-pointer"
+              className="w-full py-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-zinc-100 text-xs font-bold uppercase tracking-wider cursor-pointer"
             >
               Reprocessar todas
             </button>
-            {msgReproc && <p className="text-[11px] text-emerald-400 font-bold mt-2">{msgReproc}</p>}
+            {msgReproc && <p className="text-xs text-emerald-400 font-bold mt-2">{msgReproc}</p>}
           </div>
         </div>
       </div>

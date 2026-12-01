@@ -40,7 +40,7 @@ export class GraficoAfinacao {
   constructor(private canvas: HTMLCanvasElement, private leve: boolean) {
     this.intervalo = leve ? 33 : 16;
     this.dpr = leve ? 1 : Math.min(2, window.devicePixelRatio || 1);
-    this.c2d = canvas.getContext('2d', { alpha: false }) as CanvasRenderingContext2D;
+    this.c2d = canvas.getContext('2d') as CanvasRenderingContext2D;
     this.redimensionar();
   }
 
@@ -149,8 +149,7 @@ export class GraficoAfinacao {
     const xDe = (t: number) => xPlay + (t - pos) * escala;
     const yDe = (m: number) => H - pad - (m - min) * linha;
 
-    c.fillStyle = '#0b0b0e';
-    c.fillRect(0, 0, W, H);
+    c.clearRect(0, 0, W, H); // fundo transparente: o gráfico flutua sobre a capa
 
     // linhas de oitava (Dó)
     c.fillStyle = 'rgba(255,255,255,0.05)';
@@ -167,7 +166,7 @@ export class GraficoAfinacao {
       const x0 = Math.max(0, xDe(n.s));
       const x1 = Math.min(W, xDe(n.e));
       if (x1 <= x0) continue;
-      c.fillStyle = n === atual ? 'rgba(52,211,153,0.75)' : n.e < pos ? 'rgba(255,255,255,0.10)' : 'rgba(255,255,255,0.22)';
+      c.fillStyle = n === atual ? 'rgba(255,230,0,0.8)' : n.e < pos ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.32)';
       c.fillRect(x0, yDe(n.m) - altura / 2, x1 - x0, altura);
     }
 

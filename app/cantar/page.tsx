@@ -17,6 +17,8 @@ export default function CantarPage() {
   useEffect(() => {
     try {
       const s = localStorage.getItem('mobilePlayer');
+      // localStorage só existe no navegador: lido depois da hidratação
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setJogador(s ? (JSON.parse(s) as MobilePlayer) : null);
     } catch {
       setJogador(null);
@@ -35,7 +37,7 @@ export default function CantarPage() {
 
   if (!state || !valido || !tocando || !jogador) {
     return (
-      <div className="min-h-screen bg-[#09090b] flex flex-col items-center justify-center p-6 text-center text-zinc-500 font-sans">
+      <div className="min-h-screen bg-transparent flex flex-col items-center justify-center p-6 text-center text-zinc-500 font-sans">
         <div className="w-8 h-8 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin mb-4" />
         <p className="font-bold text-sm">Carregando...</p>
       </div>

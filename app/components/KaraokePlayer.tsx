@@ -11,8 +11,7 @@ import { TOLERANCIA_SEMITONS } from '@/lib/shared/scoring';
 import { formatTime } from '@/lib/shared/lyrics';
 import LetraAoVivo from './LetraAoVivo';
 import GraficoAfinacaoView from './GraficoAfinacao';
-import LeftSidebar from './LeftSidebar';
-import RightSidebar from './RightSidebar';
+import { CabecalhoMusica, Cantores, FilaCard, FundoCapa } from './Palco';
 import Podium from './Podium';
 import { useMicsLocais } from '../hooks/useMicsLocais';
 
@@ -34,14 +33,15 @@ interface Props {
 type Etapa = 'preparando' | 'contagem' | 'tocando' | 'calculando' | 'podio';
 
 function useMotor(): MotorAudio {
-  const [motor] = useState(() => obterMotor());
+  const motor = obterMotor(); // único na página
   const [, forcar] = useReducer((x: number) => x + 1, 0);
   useEffect(() => {
-    motor.onEstado = forcar;
+    const m = obterMotor();
+    m.onEstado = forcar;
     return () => {
-      if (motor.onEstado === forcar) motor.onEstado = null;
+      if (m.onEstado === forcar) m.onEstado = null;
     };
-  }, [motor]);
+  }, []);
   return motor;
 }
 
@@ -55,7 +55,8 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   const [etapa, setEtapa] = useState<Etapa>(tocando.fase === 'resultado' ? 'calculando' : 'preparando');
   const [contagem, setContagem] = useState(3);
   const [letra, setLetra] = useState<LetraData | null>(null);
-  const [letraCarregando, setLetraCarregando] = useState(true);
+  const [letraDe, setLetraDe] = useState<string | null>(null);
+  const letraCarregando = letraDe !== tocando.songId;
   const [notas, setNotas] = useState<NotaAlvo[]>([]);
   const [bloqueado, setBloqueado] = useState(false);
   const [micVolume, setMicVolume] = useState(1);
@@ -66,7 +67,11 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   const prazoRef = useRef(0);
   const graficoRef = useRef<GraficoAfinacao | null>(null);
   const anfitriaoRef = useRef(anfitriao);
-  anfitriaoRef.current = anfitriao;
+  const jogadoresRef = useRef(jogadores);
+  useEffect(() => {
+    anfitriaoRef.current = anfitriao;
+    jogadoresRef.current = jogadores;
+  }, [anfitriao, jogadores]);
   const cfg = { ...config, ...local };
   const scoring = config.scoringEnabled;
 
@@ -118,8 +123,8 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
 
   useEffect(() => {
     let vivo = true;
-    setLetraCarregando(true);
-    carregarLetra().finally(() => vivo && setLetraCarregando(false));
+    const song = tocando.songId;
+    carregarLetra().finally(() => vivo && setLetraDe(song));
     api.notas(tocando.songId).then(n => vivo && setNotas(n)).catch(() => {});
     // ajuste de atraso da letra feito em outro aparelho chega na hora
     const off = canal.on('library', () => carregarLetra());
@@ -157,6 +162,7 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
       setEtapa('tocando');
       publicar();
     } else {
+      setContagem(3);
       setEtapa('contagem');
     }
   }, [motor, tocando.anchor, publicar]);
@@ -171,7 +177,6 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   useEffect(() => {
     if (etapa !== 'contagem') return;
     let n = 3;
-    setContagem(n);
     const timer = setInterval(() => {
       n -= 1;
       if (n >= 0) {
@@ -216,19 +221,15 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   }, [publicar, scoring, mics, tocando.filaId]);
 
   useEffect(() => {
-    motor.onFim = terminar;
+    const m = obterMotor();
+    m.onFim = terminar;
     return () => {
-      if (motor.onFim === terminar) motor.onFim = null;
+      if (m.onFim === terminar) m.onFim = null;
     };
-  }, [motor, terminar]);
+  }, [terminar]);
 
   // o servidor passou para o resultado (o espelho fica sabendo por aqui)
-  useEffect(() => {
-    if (tocando.fase !== 'resultado') return;
-    if (etapa === 'calculando' || etapa === 'podio') return;
-    if (!prazoRef.current) prazoRef.current = Date.now() + 8000;
-    setEtapa('calculando');
-  }, [tocando.fase, etapa]);
+  const etapaVista: Etapa = tocando.fase === 'resultado' && etapa !== 'podio' ? 'calculando' : etapa;
 
   // --- comandos vindos de outro aparelho (tocar/pausar, pular para um ponto) ---
   const desejadoRef = useRef(tocando.isPlaying);
@@ -266,16 +267,18 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   // --- resultado: espera as trilhas dos celulares (ou 8 s) ---
   const todosEnviaram = jogadores.length > 0 && jogadores.every(j => j.enviou);
   useEffect(() => {
-    if (etapa !== 'calculando') return;
+    if (etapaVista !== 'calculando') return;
     if (!prazoRef.current) prazoRef.current = Date.now() + 8000;
     const espera = !scoring ? 0 : todosEnviaram ? 1200 : Math.max(0, prazoRef.current - Date.now());
-    const t = setTimeout(() => setEtapa('podio'), espera);
+    const t = setTimeout(() => {
+      setPodio(jogadoresRef.current);
+      setEtapa('podio');
+    }, espera);
     return () => clearTimeout(t);
-  }, [etapa, todosEnviaram, scoring]);
+  }, [etapaVista, todosEnviaram, scoring]);
 
   useEffect(() => {
     if (etapa !== 'podio') return;
-    setPodio(jogadores);
     const base = scoring ? Math.max(POST_SONG_DELAY_MS, 1500 + 2500 * jogadores.length + 7000) : 6000;
     // o espelho só fecha se o anfitrião sumiu (o servidor ignora FINISH de outra música)
     const espera = anfitriaoRef.current ? base : base + 6000;
@@ -353,27 +356,27 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   // ==========================================
   // TELAS DE FIM
   // ==========================================
-  if (etapa === 'calculando' || etapa === 'podio') {
+  if (etapaVista === 'calculando' || etapaVista === 'podio') {
     if (!scoring) {
       return (
-        <div className="h-full w-full bg-black flex flex-col items-center justify-center font-sans text-center fade-scale p-8">
-          <h1 className="text-3xl md:text-5xl font-black text-white mb-4">Show Concluído!</h1>
-          <p className="text-zinc-400 text-sm md:text-base font-bold uppercase tracking-widest animate-pulse">
-            Obrigado por cantar! Voltando em instantes...
-          </p>
+        <div className="h-full w-full relative flex flex-col items-center justify-center text-center fade-scale p-8 overflow-hidden">
+          <FundoCapa capaUrl={tocando.capaUrl} />
+          <div className="relative z-10">
+            <h1 className="font-display text-4xl md:text-6xl font-extrabold text-white mb-4 drop-shadow-[0_4px_0_rgba(40,8,80,0.5)]">Show concluído!</h1>
+            <p className="text-white/80 text-base md:text-xl font-semibold animate-pulse">Obrigado por cantar! Voltando em instantes...</p>
+          </div>
         </div>
       );
     }
-    if (etapa === 'calculando') {
+    if (etapaVista === 'calculando') {
       return (
-        <div className="h-full w-full bg-black flex flex-col items-center justify-center font-sans text-center relative overflow-hidden">
+        <div className="h-full w-full flex flex-col items-center justify-center text-center relative overflow-hidden">
+          <FundoCapa capaUrl={tocando.capaUrl} />
           <div className="relative z-10 flex flex-col items-center gap-6">
-            <div className="w-16 h-16 border-4 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin" />
-            <h1 className={`font-black text-white uppercase tracking-[0.2em] ${isTV ? 'text-2xl md:text-4xl' : 'text-xl md:text-3xl'}`}>
-              Calculando Pontuações
-            </h1>
+            <div className="w-20 h-20 border-[6px] border-white/25 border-t-emerald-500 rounded-full animate-spin" />
+            <h1 className={`font-display font-extrabold text-white ${isTV ? 'text-4xl md:text-6xl' : 'text-3xl md:text-5xl'}`}>Somando os pontos...</h1>
             {jogadores.length > 0 && (
-              <p className="text-zinc-500 text-xs md:text-sm font-bold uppercase tracking-widest">
+              <p className="bg-white/15 rounded-full px-5 py-2 text-white text-base md:text-lg font-semibold">
                 {jogadores.filter(j => j.enviou).length} de {jogadores.length} cantores enviaram
               </p>
             )}
@@ -383,8 +386,11 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
     }
     const lista = jogadores.length ? jogadores : podio ?? [];
     return (
-      <div className="h-full w-full bg-black flex items-center justify-center font-sans">
-        <Podium jogadores={lista} isTV={isTV} leaderboard={tocando.recordes} fila={fila} />
+      <div className="h-full w-full flex items-center justify-center relative overflow-hidden">
+        <FundoCapa capaUrl={tocando.capaUrl} />
+        <div className="relative z-10 w-full h-full flex items-center justify-center">
+          <Podium jogadores={lista} isTV={isTV} leaderboard={tocando.recordes} fila={fila} />
+        </div>
       </div>
     );
   }
@@ -397,15 +403,17 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   const mostrarGrafico = cfg.graficoAoVivo && scoring && notas.length > 0;
 
   return (
-    <div className="h-full w-full bg-black flex gap-4 p-4 overflow-hidden font-sans relative">
+    <div className="h-full w-full relative overflow-hidden text-white">
+      <FundoCapa capaUrl={tocando.capaUrl} />
+
       {carregando && (
-        <div className="absolute inset-0 bg-black/90 z-[998] flex flex-col items-center justify-center gap-4">
-          <div className="w-14 h-14 border-4 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin" />
-          <p className="text-white font-black uppercase tracking-widest text-sm md:text-base">
+        <div className="absolute inset-0 bg-zinc-950/85 z-[998] flex flex-col items-center justify-center gap-5">
+          <div className="w-16 h-16 border-[6px] border-white/20 border-t-emerald-500 rounded-full animate-spin" />
+          <p className="font-display text-white font-extrabold text-xl md:text-3xl">
             {motor.estado === 'erro' ? 'Não foi possível carregar a música' : 'Preparando a música'}
           </p>
           {motor.estado !== 'erro' && (
-            <div className="w-64 h-2 bg-zinc-800 rounded-full overflow-hidden">
+            <div className="w-72 h-3 bg-white/15 rounded-full overflow-hidden">
               <div className="h-full bg-emerald-500 rounded-full transition-[width] duration-300" style={{ width: `${Math.round(motor.progresso * 100)}%` }} />
             </div>
           )}
@@ -413,44 +421,40 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
       )}
 
       {bloqueado && !carregando && anfitriao && (
-        <div className="absolute inset-0 bg-black/90 z-[999] flex flex-col items-center justify-center gap-5">
-          <p className="text-zinc-300 font-bold text-base md:text-lg">O navegador precisa de um toque para liberar o som.</p>
+        <div className="absolute inset-0 bg-zinc-950/85 z-[999] flex flex-col items-center justify-center gap-6">
+          <p className="text-white font-semibold text-lg md:text-2xl">O navegador precisa de um toque para liberar o som.</p>
           <button
             autoFocus
             onClick={() => comecar()}
-            className="bg-emerald-500 text-black px-10 py-5 rounded-full font-black text-xl hover:scale-105 transition-transform cursor-pointer"
+            className="bg-emerald-500 text-zinc-950 px-12 py-5 rounded-full font-display font-extrabold text-2xl shadow-[0_8px_0_rgba(0,0,0,0.25)] hover:scale-105 active:translate-y-1 transition-transform cursor-pointer"
           >
-            ATIVAR O SOM
+            Ativar o som
           </button>
         </div>
       )}
 
       {etapa === 'contagem' && (
-        <div className="absolute inset-0 bg-black/85 z-[997] flex flex-col items-center justify-center">
-          <div className="text-center flex flex-col items-center gap-4">
-            <span className="text-[10px] md:text-xs font-black text-emerald-500 uppercase tracking-[0.4em] animate-pulse">Prepare-se</span>
-            <div className="w-40 h-40 rounded-full border border-zinc-800/80 bg-zinc-900/40 flex items-center justify-center">
-              <span
-                key={contagem}
-                className={`font-black text-white font-mono countdown-step flex items-center justify-center ${
-                  contagem > 0 ? 'text-7xl' : 'text-2xl md:text-3xl text-emerald-400 uppercase tracking-widest'
-                }`}
-              >
-                {contagem > 0 ? contagem : 'Cantar!'}
-              </span>
-            </div>
+        <div className="absolute inset-0 bg-zinc-950/70 z-[997] flex flex-col items-center justify-center">
+          <span className="font-semibold text-emerald-500 uppercase tracking-[0.4em] text-sm md:text-lg mb-6 animate-pulse">Prepare-se</span>
+          <div className="w-[min(40vw,320px)] aspect-square rounded-full bg-white/15 flex items-center justify-center">
+            <span
+              key={contagem}
+              className={`font-display font-extrabold countdown-step flex items-center justify-center ${
+                contagem > 0 ? 'text-[min(20vw,170px)] text-white' : 'text-[min(8vw,64px)] text-emerald-500'
+              }`}
+            >
+              {contagem > 0 ? contagem : 'Cantar!'}
+            </span>
           </div>
         </div>
       )}
 
       {!anfitriao && (
-        <div className="absolute top-6 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-3 bg-zinc-900/95 border border-zinc-700 rounded-full pl-4 pr-1.5 py-1.5 shadow-xl">
-          <span className="text-[10px] md:text-xs font-black uppercase tracking-widest text-zinc-400">
-            Som saindo {config.hostType === 'tv' ? 'na TV' : 'no PC'}
-          </span>
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-3 bg-zinc-950/80 rounded-full pl-5 pr-1.5 py-1.5 shadow-xl">
+          <span className="text-xs md:text-sm font-semibold text-white/80">Som saindo {config.hostType === 'tv' ? 'na TV' : 'no PC'}</span>
           <button
             onClick={() => api.acao({ action: 'SET_HOST_TYPE', type: modo })}
-            className="text-[10px] md:text-xs font-black uppercase tracking-wider bg-emerald-500 text-black px-3 py-1.5 rounded-full hover:scale-105 transition-transform cursor-pointer"
+            className="text-xs md:text-sm font-semibold bg-emerald-500 text-zinc-950 px-4 py-1.5 rounded-full hover:scale-105 transition-transform cursor-pointer"
             title="Passa o som para esta tela"
           >
             Tocar aqui
@@ -458,64 +462,59 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
         </div>
       )}
 
-      <LeftSidebar
-        jogadores={jogadores}
-        modo={modo}
-        onEncerrar={() => api.acao({ action: 'FINISH', completed: false, filaId: tocando.filaId })}
-        isTV={isTV}
-      />
-
-      <div className="flex-1 flex flex-col gap-4 min-w-0 h-full">
-        <div className={`flex-1 min-h-0 bg-zinc-950 border border-zinc-800 rounded-3xl flex flex-col relative overflow-hidden justify-center items-center ${isTV ? 'p-4' : 'p-6 md:p-8'}`}>
-          <div
-            className="flex-1 relative z-10 flex flex-col items-center justify-center w-full overflow-hidden"
-            style={{
-              WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)',
-              maskImage: 'linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)',
-            }}
-          >
-            <LetraAoVivo
-              letra={letra}
-              getPos={getPos}
-              tocando={tocandoAgora}
-              isTV={isTV}
-              duracao={duracao}
-              carregando={letraCarregando}
-            />
-          </div>
+      <div className="relative z-10 h-full w-full flex flex-col px-[4vw] pt-[3vh] pb-[2.5vh]">
+        {/* topo: música + a seguir */}
+        <div className="flex items-start justify-between gap-6 shrink-0">
+          <CabecalhoMusica titulo={tocando.titulo} artista={tocando.artista} capaUrl={tocando.capaUrl} />
+          <FilaCard fila={fila} className="hidden md:block shrink-0" />
         </div>
 
-        {mostrarGrafico && (
-          <div className={`shrink-0 rounded-3xl overflow-hidden border border-zinc-800 bg-[#0b0b0e] ${isTV ? 'h-[17vh]' : 'h-36 md:h-40'}`}>
-            <GraficoAfinacaoView
-              notas={notas}
-              jogadores={jogadores.map(j => ({ id: j.id, cor: j.cor }))}
-              getPos={getPos}
-              tocando={tocandoAgora}
-              leve={isTV}
-              tolerancia={TOLERANCIA_SEMITONS[cfg.dificuldade] ?? 1}
-              ouvirServidor
-              onGrafico={g => {
-                graficoRef.current = g;
-              }}
-            />
+        {/* meio: cantores + gráfico */}
+        <div className="flex-1 min-h-0 flex items-center gap-[2vw] py-[2vh]">
+          <div className="shrink-0 w-[clamp(150px,18vw,340px)] hidden md:block">
+            <Cantores jogadores={jogadores} />
           </div>
-        )}
+          <div className="flex-1 min-w-0 h-full flex items-center">
+            {mostrarGrafico && (
+              <div className="w-full h-[min(26vh,260px)]">
+                <GraficoAfinacaoView
+                  notas={notas}
+                  jogadores={jogadores.map(j => ({ id: j.id, cor: j.cor }))}
+                  getPos={getPos}
+                  tocando={tocandoAgora}
+                  leve={isTV}
+                  tolerancia={TOLERANCIA_SEMITONS[cfg.dificuldade] ?? 1}
+                  ouvirServidor
+                  onGrafico={g => {
+                    graficoRef.current = g;
+                  }}
+                />
+              </div>
+            )}
+          </div>
+          <div className="shrink-0 w-[clamp(150px,18vw,340px)] hidden md:block" />
+        </div>
 
-        <div className="bg-zinc-900/95 border border-zinc-800 rounded-3xl flex shrink-0 p-4 md:p-5 items-center justify-between gap-4">
+        {/* letra */}
+        <div className="shrink-0 flex justify-center">
+          <LetraAoVivo letra={letra} getPos={getPos} tocando={tocandoAgora} isTV={isTV} duracao={duracao} carregando={letraCarregando} />
+        </div>
+
+        {/* tempo / controles */}
+        <div className="shrink-0 mt-[2vh]">
           {isTV ? (
             <BarraTempo getPos={getPos} duracao={duracao} />
           ) : (
-            <div className="flex flex-wrap items-center gap-3 w-full justify-between">
+            <div className="flex flex-wrap items-center gap-3 w-full bg-zinc-950/55 backdrop-blur-sm rounded-[1.6rem] p-2.5">
               <button
                 onClick={alternar}
-                className="w-10 h-10 bg-white rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-transform shrink-0 cursor-pointer"
+                className="w-11 h-11 bg-emerald-500 rounded-full flex items-center justify-center hover:scale-105 active:scale-95 transition-transform shrink-0 cursor-pointer"
                 title="Tocar / pausar (espaço)"
               >
                 {tocandoAgora ? (
-                  <svg className="w-4 h-4 text-black" fill="currentColor" viewBox="0 0 24 24"><path d="M6 4h4v16H6zm8 0h4v16h-4z" /></svg>
+                  <svg className="w-5 h-5 text-zinc-950" fill="currentColor" viewBox="0 0 24 24"><path d="M6 4h4v16H6zm8 0h4v16h-4z" /></svg>
                 ) : (
-                  <svg className="w-4 h-4 text-black ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+                  <svg className="w-5 h-5 text-zinc-950 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
                 )}
               </button>
 
@@ -528,7 +527,7 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
                     onPointerUp={e => salvarCfg({ volumeGeral: parseFloat((e.target as HTMLInputElement).value) })}
                     onKeyUp={e => salvarCfg({ volumeGeral: parseFloat((e.target as HTMLInputElement).value) })}
                     className="w-16 md:w-20 h-1 accent-emerald-500 cursor-pointer" />
-                  <span className="text-[10px] font-mono font-bold text-zinc-300 w-8">{Math.round(cfg.volumeGeral * 100)}%</span>
+                  <span className="text-xs font-mono font-bold text-white/80 w-9">{Math.round(cfg.volumeGeral * 100)}%</span>
                 </Controle>
 
                 <Controle titulo="Guia" ativo={cfg.vocalsEnabled} cor="indigo" onAlternar={() => salvarCfg({ vocalsEnabled: !cfg.vocalsEnabled })}>
@@ -553,18 +552,24 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
 
                 {letra && letra.linhas.length > 0 && (
                   <Controle titulo="Letra" dica="Letra adiantada/atrasada? Ajuste aqui (fica salvo na música)">
-                    <button onClick={() => ajustarLetra(-0.1)} className="text-zinc-300 hover:text-white text-xs font-black px-1 cursor-pointer" title="Letra 0,1 s mais cedo">−</button>
-                    <span className="text-[10px] font-mono font-bold text-zinc-300 w-10 text-center">{(letra.offset || 0) >= 0 ? '+' : ''}{(letra.offset || 0).toFixed(1)}s</span>
-                    <button onClick={() => ajustarLetra(0.1)} className="text-zinc-300 hover:text-white text-xs font-black px-1 cursor-pointer" title="Letra 0,1 s mais tarde">+</button>
+                    <button onClick={() => ajustarLetra(-0.1)} className="text-white/80 hover:text-white text-sm font-bold px-1 cursor-pointer" title="Letra 0,1 s mais cedo">−</button>
+                    <span className="text-xs font-mono font-bold text-white/80 w-11 text-center">{(letra.offset || 0) >= 0 ? '+' : ''}{(letra.offset || 0).toFixed(1)}s</span>
+                    <button onClick={() => ajustarLetra(0.1)} className="text-white/80 hover:text-white text-sm font-bold px-1 cursor-pointer" title="Letra 0,1 s mais tarde">+</button>
                   </Controle>
                 )}
+
+                <button
+                  onClick={() => api.acao({ action: 'FINISH', completed: false, filaId: tocando.filaId })}
+                  className="h-10 px-4 rounded-full bg-red-500/90 hover:bg-red-500 text-white text-xs font-semibold uppercase tracking-wider cursor-pointer active:scale-95 transition"
+                  title="Encerra a música atual"
+                >
+                  Encerrar
+                </button>
               </div>
             </div>
           )}
         </div>
       </div>
-
-      <RightSidebar fila={fila} tocando={tocando} isPlaying={tocandoAgora} isTV={isTV} />
     </div>
   );
 }
@@ -574,9 +579,9 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
 // ------------------------------------------
 
 const CORES: Record<string, string> = {
-  indigo: 'bg-indigo-950/30 border-indigo-900/50 text-indigo-300',
-  amber: 'bg-amber-950/30 border-amber-900/50 text-amber-300',
-  emerald: 'bg-emerald-950/30 border-emerald-900/50 text-emerald-300',
+  indigo: 'bg-indigo-500/25 text-indigo-300',
+  amber: 'bg-amber-500/25 text-amber-300',
+  emerald: 'bg-emerald-500/20 text-emerald-300',
 };
 
 function Controle({
@@ -595,17 +600,14 @@ function Controle({
   children?: React.ReactNode;
 }) {
   return (
-    <div
-      title={dica}
-      className={`flex items-center gap-2 px-3 py-2 rounded-xl border h-9 ${onAlternar && ativo ? CORES[cor] : 'bg-zinc-950 border-zinc-800 text-zinc-500'}`}
-    >
+    <div title={dica} className={`flex items-center gap-2 px-3.5 rounded-full h-10 ${onAlternar && ativo ? CORES[cor] : 'bg-white/10 text-white/70'}`}>
       {onAlternar ? (
-        <button onClick={onAlternar} className="text-[10px] font-black uppercase tracking-wider cursor-pointer flex items-center gap-1.5">
-          <span className={`w-3 h-3 rounded-[4px] border ${ativo ? 'bg-current border-current' : 'border-zinc-600'}`} />
+        <button onClick={onAlternar} className="text-xs font-semibold uppercase tracking-wider cursor-pointer flex items-center gap-1.5">
+          <span className={`w-3.5 h-3.5 rounded-full border-2 ${ativo ? 'bg-current border-current' : 'border-white/40'}`} />
           {titulo}
         </button>
       ) : (
-        <span className="text-[10px] font-black uppercase tracking-wider">{titulo}</span>
+        <span className="text-xs font-semibold uppercase tracking-wider">{titulo}</span>
       )}
       {children}
     </div>
@@ -615,7 +617,7 @@ function Controle({
 /** Tempo da música, atualizado direto no elemento (sem re-render) */
 function BarraTempo({ getPos, duracao, onSeek }: { getPos: () => number; duracao: number; onSeek?: (p: number) => void }) {
   const barra = useRef<HTMLDivElement>(null);
-  const texto = useRef<HTMLSpanElement>(null);
+  const atual = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const arrastando = useRef(false);
 
@@ -624,7 +626,7 @@ function BarraTempo({ getPos, duracao, onSeek }: { getPos: () => number; duracao
       if (arrastando.current) return;
       const p = Math.min(getPos(), duracao || Infinity);
       if (barra.current) barra.current.style.transform = `scaleX(${duracao ? Math.min(1, p / duracao) : 0})`;
-      if (texto.current) texto.current.textContent = `${formatTime(p)} / ${formatTime(duracao)}`;
+      if (atual.current) atual.current.textContent = formatTime(p);
       if (input.current) input.current.value = String(p);
     };
     atualizar();
@@ -633,9 +635,9 @@ function BarraTempo({ getPos, duracao, onSeek }: { getPos: () => number; duracao
   }, [getPos, duracao]);
 
   return (
-    <div className="flex-1 flex items-center gap-3 min-w-[150px] bg-zinc-950 px-3 py-2 rounded-xl border border-zinc-800 h-9">
-      <span ref={texto} className="text-[10px] md:text-xs font-mono font-bold text-zinc-400 shrink-0">0:00 / 0:00</span>
-      <div className="flex-1 relative flex items-center h-3">
+    <div className="flex-1 flex items-center gap-3 min-w-[150px] font-semibold text-white text-[clamp(0.8rem,1vw,1.2rem)]">
+      <span ref={atual} className="shrink-0 tabular-nums w-12">0:00</span>
+      <div className="flex-1 relative flex items-center h-4">
         {onSeek && (
           <input
             ref={input}
@@ -650,7 +652,7 @@ function BarraTempo({ getPos, duracao, onSeek }: { getPos: () => number; duracao
             onChange={e => {
               const v = parseFloat(e.target.value);
               if (barra.current) barra.current.style.transform = `scaleX(${duracao ? v / duracao : 0})`;
-              if (texto.current) texto.current.textContent = `${formatTime(v)} / ${formatTime(duracao)}`;
+              if (atual.current) atual.current.textContent = formatTime(v);
             }}
             onPointerUp={e => {
               arrastando.current = false;
@@ -659,10 +661,11 @@ function BarraTempo({ getPos, duracao, onSeek }: { getPos: () => number; duracao
             className="absolute w-full h-full opacity-0 z-10 cursor-pointer"
           />
         )}
-        <div className="w-full bg-zinc-800 h-1 rounded-full overflow-hidden">
+        <div className="w-full bg-white/25 h-[clamp(8px,0.75vw,14px)] rounded-full overflow-hidden">
           <div ref={barra} className="h-full w-full bg-emerald-500 rounded-full origin-left" style={{ transform: 'scaleX(0)' }} />
         </div>
       </div>
+      <span className="shrink-0 tabular-nums w-12 text-right">{formatTime(duracao)}</span>
     </div>
   );
 }

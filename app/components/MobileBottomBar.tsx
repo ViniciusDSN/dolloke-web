@@ -32,15 +32,15 @@ export default function MobileBottomBar({
   const isInLobby = !!mobilePlayer && state.jogadores.some(j => j.id === mobilePlayer.id);
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 p-4 md:p-6 z-100 bg-linear-to-t from-black via-[#09090b] to-transparent pt-10 md:pt-12 pointer-events-none">
+    <div className="fixed bottom-0 left-0 right-0 p-4 md:p-6 z-100 bg-linear-to-t from-zinc-950 via-zinc-950/90 to-transparent pt-10 md:pt-12 pointer-events-none">
       <div className="pointer-events-auto max-w-md mx-auto w-full">
         {!tocando ? (
           <button
             onClick={onAbrirLobby}
             disabled={!canOpenLobby}
-            className={`w-full py-5 md:py-6 rounded-2xl md:rounded-3xl font-black text-lg md:text-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
+            className={`w-full py-5 md:py-6 rounded-2xl md:rounded-3xl font-bold text-lg md:text-xl transition-all cursor-pointer flex items-center justify-center gap-2 ${
               canOpenLobby
-                ? 'bg-emerald-500 text-black shadow-[0_10px_40px_rgba(16,185,129,0.35)] hover:scale-105'
+                ? 'bg-emerald-500 text-black shadow-[0_10px_40px_rgba(255,230,0,0.35)] hover:scale-105'
                 : 'bg-zinc-800 text-zinc-500 border border-zinc-700 cursor-not-allowed'
             }`}
           >
@@ -51,21 +51,21 @@ export default function MobileBottomBar({
             {!mobilePlayer ? (
               <button
                 onClick={onAbrirRegistro}
-                className="w-full py-6 md:py-7 rounded-2xl md:rounded-3xl font-black text-xl md:text-2xl bg-indigo-500 text-white shadow-[0_0_32px_rgba(99,102,241,0.75)] hover:scale-105 transition-all cursor-pointer flex items-center justify-center gap-2 animate-pulse"
+                className="w-full py-6 md:py-7 rounded-2xl md:rounded-3xl font-bold text-xl md:text-2xl bg-indigo-500 text-white shadow-[0_0_32px_rgba(99,102,241,0.75)] hover:scale-105 transition-all cursor-pointer flex items-center justify-center gap-2 animate-pulse"
               >
                 CANTAR JUNTO <Mic className="w-6 h-6" />
               </button>
             ) : isInLobby ? (
               <button
                 onClick={() => filaActions.startSong()}
-                className="w-full py-5 md:py-6 rounded-2xl md:rounded-3xl font-black text-lg md:text-xl bg-emerald-500 text-black shadow-[0_10px_40px_rgba(16,185,129,0.3)] hover:scale-105 transition-all cursor-pointer flex items-center justify-center gap-2"
+                className="w-full py-5 md:py-6 rounded-2xl md:rounded-3xl font-bold text-lg md:text-xl bg-emerald-500 text-black shadow-[0_10px_40px_rgba(255,230,0,0.3)] hover:scale-105 transition-all cursor-pointer flex items-center justify-center gap-2"
               >
                 COMEÇAR O SHOW <Mic className="w-5 h-5" />
               </button>
             ) : (
               <button
                 onClick={() => filaActions.joinLobby(mobilePlayer)}
-                className="w-full py-6 md:py-7 rounded-2xl md:rounded-3xl font-black text-xl md:text-2xl bg-indigo-500 text-white hover:scale-105 shadow-[0_0_32px_rgba(99,102,241,0.75)] transition-all cursor-pointer animate-pulse"
+                className="w-full py-6 md:py-7 rounded-2xl md:rounded-3xl font-bold text-xl md:text-2xl bg-indigo-500 text-white hover:scale-105 shadow-[0_0_32px_rgba(99,102,241,0.75)] transition-all cursor-pointer animate-pulse"
               >
                 CANTAR JUNTO
               </button>

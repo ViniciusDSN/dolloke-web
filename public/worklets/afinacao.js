@@ -24,7 +24,7 @@ class DollokeAfinacao extends AudioWorkletProcessor {
     };
   }
 
-  process(inputs, outputs) {
+  process(inputs) {
     const inp = inputs[0];
     if (!inp || !inp.length || !inp[0]) return true;
     const L = inp[0];

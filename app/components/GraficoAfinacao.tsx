@@ -34,7 +34,9 @@ export default function GraficoAfinacaoView({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const grafRef = useRef<GraficoAfinacao | null>(null);
   const getPosRef = useRef(getPos);
-  getPosRef.current = getPos;
+  useEffect(() => {
+    getPosRef.current = getPos;
+  }, [getPos]);
 
   useEffect(() => {
     if (!canvasRef.current) return;

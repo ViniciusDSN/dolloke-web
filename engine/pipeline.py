@@ -38,7 +38,53 @@ EXT_ORIGINAL = ('.webm', '.m4a', '.opus', '.ogg', '.mp3', '.wav', '.flac', '.aac
 # Download
 # ------------------------------------------------------------------
 
+YTDLP_MARCA = os.path.join(os.environ.get('LOCALAPPDATA', os.path.expanduser('~')), 'Dolloke', 'yt-dlp.atualizado')
+YTDLP_INTERVALO = 3 * 24 * 3600
+
+
+def atualizar_ytdlp(log, prog=None, forcar=False):
+    """O YouTube muda direto e yt-dlp velho para de baixar: atualiza a cada 3 dias,
+    ou na hora quando um download falha. Devolve True se instalou uma versão nova."""
+    if not forcar:
+        try:
+            if time.time() - os.path.getmtime(YTDLP_MARCA) < YTDLP_INTERVALO:
+                return False
+        except OSError:
+            pass
+    if prog:
+        prog('baixar', 0, 'Atualizando o yt-dlp')
+    try:
+        os.makedirs(os.path.dirname(YTDLP_MARCA), exist_ok=True)
+        with open(YTDLP_MARCA, 'w', encoding='utf-8') as f:  # marca antes: sem internet não tenta a cada música
+            f.write(time.strftime('%Y-%m-%d %H:%M'))
+        r = subprocess.run(
+            [sys.executable, '-I', '-m', 'pip', 'install', '-U', '--disable-pip-version-check', 'yt-dlp', 'yt-dlp-ejs'],
+            capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=240, creationflags=SEM_JANELA)
+    except Exception as e:
+        log(f'Não deu para atualizar o yt-dlp: {e}')
+        return False
+    if r.returncode != 0:
+        log('Não deu para atualizar o yt-dlp: ' + (r.stderr or r.stdout).strip()[-300:])
+        return False
+    novo = 'Successfully installed' in r.stdout
+    log('yt-dlp atualizado' if novo else 'yt-dlp já estava na última versão')
+    return novo
+
+
 def baixar(job, trab, prog, log):
+    atualizar_ytdlp(log, prog)
+    try:
+        return baixar_uma_vez(job, trab, prog, log)
+    except RuntimeError as e:
+        if not str(e).startswith('Falha ao baixar do YouTube') or not atualizar_ytdlp(log, prog, forcar=True):
+            raise
+        for f in glob.glob(os.path.join(trab, 'original.*')) + glob.glob(os.path.join(trab, 'capa.*')):
+            remover(f)
+        log('Tentando de novo com o yt-dlp novo')
+        return baixar_uma_vez(job, trab, prog, log)
+
+
+def baixar_uma_vez(job, trab, prog, log):
     cmd = [
         sys.executable, '-I', '-m', 'yt_dlp', '--no-playlist', '--newline', '--no-part',
         '--js-runtimes', 'node', '-f', 'bestaudio/best',

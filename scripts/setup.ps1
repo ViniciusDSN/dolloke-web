@@ -132,14 +132,38 @@ if (-not (Test-Path $cfg)) {
 } else { Write-Host "   mantido $cfg" }
 
 # ------------------------------------------------------------------
-Passo 'Site (dependências do Node)'
-Push-Location $App
-try { Rodar 'npm.cmd' @('install', '--no-fund', '--no-audit') } finally { Pop-Location }
-
 $ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-  Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' } | Select-Object -First 1).IPAddress
+  Where-Object { $_.IPAddress -notmatch '^(127\.|169\.254\.)' -and $_.AddressState -eq 'Preferred' } |
+  Select-Object -First 1).IPAddress
+
+Passo 'Certificado HTTPS (o celular só libera o microfone com HTTPS)'
+$certs = Join-Path $App 'certificates'
+if (-not (Test-Path (Join-Path $certs 'localhost.pem'))) {
+  $openssl = @((Join-Path $env:ProgramFiles 'Git\mingw64\bin\openssl.exe'), (Join-Path $env:ProgramFiles 'Git\usr\bin\openssl.exe')) |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($openssl) {
+    New-Item -ItemType Directory -Force $certs | Out-Null
+    $san = 'subjectAltName=DNS:localhost,IP:127.0.0.1'
+    if ($ip) { $san += ",IP:$ip" }
+    Rodar $openssl @('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '825', '-subj', '/CN=Dolloke', '-addext', $san,
+      '-keyout', (Join-Path $certs 'localhost-key.pem'), '-out', (Join-Path $certs 'localhost.pem'))
+  } else { Write-Host '   openssl não encontrado: rode "npm run dev" uma vez para gerar o certificado.' -ForegroundColor Yellow }
+} else { Write-Host '   já existe' }
+
+Passo 'Site (dependências do Node e build)'
+Push-Location $App
+try {
+  Rodar 'npm.cmd' @('install', '--no-fund', '--no-audit')
+  Rodar 'npm.cmd' @('run', 'build')
+} finally { Pop-Location }
+
 Write-Host "`nPronto! Para abrir o Dolloke:" -ForegroundColor Green
-Write-Host "   cd `"$App`"; npm run dev"
-Write-Host '   PC:          https://localhost:3000'
-if ($ip) { Write-Host "   Celular/TV:  https://${ip}:3000  (aceite o aviso do certificado na primeira vez)" }
+Write-Host "   cd `"$App`""
+Write-Host '   npm start        (dia a dia, mais leve)'
+Write-Host '   npm run dev      (só para mexer no código)'
+Write-Host '   PC:       https://localhost:3000'
+if ($ip) {
+  Write-Host "   Celular:  https://${ip}:3000  (aceite o aviso do certificado na primeira vez)"
+  Write-Host "   TV:       http://${ip}:3001"
+}
 Write-Host "   Separação de voz em: $gpu"

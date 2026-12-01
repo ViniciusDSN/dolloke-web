@@ -122,7 +122,7 @@ def trava(nome, data_dir, esperando=None):
 # ------------------------------------------------------------------
 
 CONFIG_PADRAO = {
-    'modelo': 'UVR-MDX-NET Inst HQ 3',
+    'modelo': 'MDX23C-InstVoc HQ',
     'dispositivo': 'auto',      # auto | directml | cuda | cpu
     'whisper': True,            # conferir/transcrever letra com o whisper.cpp
     'threads': 4,

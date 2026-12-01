@@ -105,7 +105,9 @@ Passo 'Configuração'
 $cfg = Join-Path $Dados 'dolloke.config.json'
 if (-not (Test-Path $cfg)) {
   $threads = [Math]::Max(2, [Math]::Min(6, [Environment]::ProcessorCount - 2))
-  [IO.File]::WriteAllText($cfg, '{ "modelo": "UVR-MDX-NET Inst HQ 3", "dispositivo": "auto", "whisper": true, "threads": ' + $threads + ' }')
+  # MDX23C: melhor separação (menos instrumento na voz), ~1 min na GPU; sem placa, o HQ 3 é bem mais leve
+  $modeloSep = 'MDX23C-InstVoc HQ'; if ($gpu -eq 'cpu') { $modeloSep = 'UVR-MDX-NET Inst HQ 3' }
+  [IO.File]::WriteAllText($cfg, '{ "modelo": "' + $modeloSep + '", "dispositivo": "auto", "whisper": true, "threads": ' + $threads + ' }')
   Write-Host "   criado $cfg"
 } else { Write-Host "   mantido $cfg" }
 

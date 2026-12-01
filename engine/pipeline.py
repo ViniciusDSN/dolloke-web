@@ -448,6 +448,19 @@ def reprocessar(job, cfg):
             prog('separar', 0, 'Preparando o áudio')
             wav = os.path.join(trab, 'entrada.wav')
             original = achar(pasta, 'original', EXT_ORIGINAL) or achar(pasta, 'audio_original', EXT_ORIGINAL)
+            url = info.get('ytUrl') or (f"https://www.youtube.com/watch?v={info['ytId']}" if info.get('ytId') else None)
+            if not original and url:
+                # sem o original salvo: baixa de novo do mesmo vídeo (melhor que separar a mistura antiga)
+                try:
+                    prog('separar', 0, 'Baixando o áudio original de novo')
+                    baixado, _ = baixar({'ytUrl': url}, trab, lambda *_: None, log)
+                    original = os.path.join(pasta, 'original' + os.path.splitext(baixado)[1].lower())
+                    substituir(baixado, original)
+                    for extra in glob.glob(os.path.join(trab, 'capa.*')):
+                        remover(extra)
+                except Exception as e:
+                    log(f'Não deu para baixar o original de novo ({str(e)[:200]}); usando a mistura')
+                    original = None
             if original:
                 para_wav(original, wav)
             else:

@@ -156,7 +156,7 @@ export default function Podium({ jogadores, leaderboard = [], fila = [] }: Podiu
                         <span className="font-semibold text-white truncate">{e.nome}</span>
                       </span>
                       <span className="font-display font-extrabold text-white tabular-nums shrink-0">
-                        {e.v === 2 ? pts(e.score) : <span className="text-white/50 font-semibold" title="Pontuação do sistema antigo">{e.score} (antigo)</span>}
+                        {e.v === 2 ? `${pts(e.score)}${e.pct != null ? ` · ${e.pct}%` : ''}` : <span className="text-white/50 font-semibold" title="Pontuação do sistema antigo">{e.score} (antigo)</span>}
                       </span>
                     </div>
                   ))}

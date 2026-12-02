@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { LetraData, LetraLinha } from '@/lib/shared/types';
 import { linhaAtiva } from '@/lib/shared/lyrics';
 
@@ -17,17 +17,38 @@ interface Props {
   isTV: boolean;
   duracao: number;
   carregando?: boolean;
+  /** avisa o palco quando a introdução longa começa/termina (o título vai para o centro e volta) */
+  onIntro?: (ativa: boolean) => void;
 }
 
 const PAUSA_MIN = 6; // s sem cantar para mostrar a barra de pausa
+/** A introdução termina este tanto antes da primeira linha: dá tempo do título voltar para o canto */
+const SAIDA_INTRO = 2.5;
 
+// Linha atual e próxima com o MESMO tamanho e sem quebra: quando a próxima vira a
+// atual ela não muda de tamanho nem de lugar (antes crescia, quebrava em duas e
+// embaralhava a leitura). Linha longa demais encolhe para caber (encaixar()).
 const TAMANHO = {
-  atual: 'text-[clamp(1.9rem,4vw,4.4rem)] leading-[1.12]',
-  proxima: 'text-[clamp(1.4rem,2.9vw,3.2rem)] leading-tight',
+  atual: 'text-[clamp(1.7rem,3.6vw,4rem)] leading-[1.15]',
+  proxima: 'text-[clamp(1.7rem,3.6vw,4rem)] leading-[1.15]',
   pequena: 'text-[clamp(1.05rem,2vw,2.3rem)] leading-tight',
 };
 
-export default function LetraAoVivo({ letra, getPos, duracao, carregando }: Props) {
+/** Encolhe as linhas que não cabem na largura (mesma regra para todas) */
+function encaixar(caixa: HTMLElement | null) {
+  if (!caixa) return;
+  const largura = caixa.clientWidth * 0.86; // folga para a faixa da linha atual
+  caixa.querySelectorAll<HTMLElement>('[data-linha]').forEach(el => {
+    el.style.fontSize = '';
+    const w = el.scrollWidth;
+    if (w > largura) {
+      const base = parseFloat(getComputedStyle(el).fontSize);
+      el.style.fontSize = `${Math.floor(base * (largura / w) * 10) / 10}px`;
+    }
+  });
+}
+
+export default function LetraAoVivo({ letra, getPos, duracao, carregando, onIntro }: Props) {
   const linhas = useMemo<LetraLinha[]>(() => {
     if (!letra) return [];
     const off = letra.offset || 0;
@@ -41,14 +62,36 @@ export default function LetraAoVivo({ letra, getPos, duracao, carregando }: Prop
 
   const [idx, setIdx] = useState(-1);
   const [pausa, setPausa] = useState(false);
+  const [intro, setIntro] = useState(false);
+  const onIntroRef = useRef(onIntro);
   const palavrasRef = useRef<(HTMLSpanElement | null)[]>([]);
   const barraRef = useRef<HTMLDivElement>(null);
   const planoRef = useRef<HTMLDivElement>(null);
+  const caixaRef = useRef<HTMLDivElement>(null);
+  const contagemRef = useRef<HTMLSpanElement>(null);
   const getPosRef = useRef(getPos);
+
+  // encaixa as linhas na largura a cada troca de linha e quando a tela muda de tamanho
+  useLayoutEffect(() => {
+    encaixar(caixaRef.current);
+  }, [idx, linhas, pausa]);
+  useEffect(() => {
+    const el = caixaRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => encaixar(el));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [linhas.length]);
 
   useEffect(() => {
     getPosRef.current = getPos;
-  }, [getPos]);
+    onIntroRef.current = onIntro;
+  }, [getPos, onIntro]);
+
+  useEffect(() => {
+    onIntroRef.current?.(intro);
+  }, [intro]);
+  useEffect(() => () => onIntroRef.current?.(false), []);
 
   // laço de animação
   useEffect(() => {
@@ -56,6 +99,7 @@ export default function LetraAoVivo({ letra, getPos, duracao, carregando }: Prop
     let ultimo = 0;
     let idxAtual = -2;
     let pausaAtual = false;
+    let introAtual = false;
     let prog: number[] = [];
     const passo = (agora: number) => {
       raf = requestAnimationFrame(passo);
@@ -102,10 +146,19 @@ export default function LetraAoVivo({ letra, getPos, duracao, carregando }: Prop
         const ini = fimAtual + 1;
         const f = Math.max(0, Math.min(1, (pos - ini) / Math.max(0.1, prox.t - ini)));
         if (barraRef.current) barraRef.current.style.transform = `scaleX(${f.toFixed(3)})`;
+        if (contagemRef.current) {
+          const txt = String(Math.max(1, Math.ceil(prox.t - pos)));
+          if (contagemRef.current.textContent !== txt) contagemRef.current.textContent = txt;
+        }
       }
       if (emPausa !== pausaAtual) {
         pausaAtual = emPausa;
         setPausa(emPausa);
+      }
+      const emIntro = i < 0 && emPausa && !!prox && prox.t - pos > SAIDA_INTRO;
+      if (emIntro !== introAtual) {
+        introAtual = emIntro;
+        setIntro(emIntro);
       }
     };
     raf = requestAnimationFrame(passo);
@@ -130,6 +183,22 @@ export default function LetraAoVivo({ letra, getPos, duracao, carregando }: Prop
     return <p className="text-zinc-300 text-xl md:text-2xl font-semibold">Sem letra cadastrada</p>;
   }
 
+  // introdução longa: o título (com o vinil) fica no centro, vindo do palco; aqui só a contagem
+  if (intro) {
+    return (
+      <div ref={caixaRef} className="flex flex-col items-center w-full px-4 md:px-10 text-center fade-scale">
+        <div className="mt-[22vh] flex flex-col items-center gap-3">
+          <span className="text-white/75 font-semibold uppercase tracking-[0.3em] text-[clamp(0.7rem,1vw,1.1rem)]">A letra começa em</span>
+          <span ref={contagemRef} className="font-display font-extrabold text-emerald-500 tabular-nums text-[clamp(2.5rem,5vw,5.5rem)] leading-none" />
+          <div className="w-48 md:w-96 h-2.5 md:h-3 bg-white/15 rounded-full overflow-hidden">
+            <div ref={barraRef} className="h-full w-full bg-emerald-500 rounded-full origin-left" style={{ transform: 'scaleX(0)' }} />
+          </div>
+        </div>
+        {linhas[0] && <p className="mt-[4vh] font-display font-extrabold text-white/55 whitespace-nowrap text-[clamp(1.1rem,2.2vw,2.4rem)]"><TextoComBacking texto={linhas[0].text} /></p>}
+      </div>
+    );
+  }
+
   const slots: { k: number; papel: 'anterior' | 'atual' | 'proxima' | 'seguinte' }[] = [
     { k: idx - 1, papel: 'anterior' },
     { k: idx, papel: 'atual' },
@@ -138,11 +207,12 @@ export default function LetraAoVivo({ letra, getPos, duracao, carregando }: Prop
   ];
 
   return (
-    <div className="flex flex-col items-center w-full px-4 md:px-10 font-display">
+    <div ref={caixaRef} className="flex flex-col items-center w-full px-4 md:px-10 font-display">
       {slots.map(({ k, papel }) => {
         const l = k >= 0 ? linhas[k] : undefined;
         const mostrarPausa = pausa && papel === 'proxima';
-        const base = 'w-full text-center whitespace-normal break-words tracking-tight font-extrabold';
+        const base = 'inline-block max-w-none text-center whitespace-nowrap tracking-tight font-extrabold';
+        const tam = papel === 'atual' ? TAMANHO.atual : papel === 'proxima' ? TAMANHO.proxima : TAMANHO.pequena;
         return (
           <div key={papel} className="w-full flex flex-col items-center">
             {mostrarPausa && (
@@ -154,35 +224,58 @@ export default function LetraAoVivo({ letra, getPos, duracao, carregando }: Prop
               </div>
             )}
             {!l ? (
-              <p className={`${base} ${papel === 'atual' ? TAMANHO.atual : papel === 'proxima' ? TAMANHO.proxima : TAMANHO.pequena} invisible`}>.</p>
+              <p className={`${base} ${tam} invisible ${papel === 'atual' ? 'letra-faixa my-1' : ''}`}>.</p>
             ) : papel === 'atual' ? (
-              <p className={`${base} ${TAMANHO.atual} py-1 drop-shadow-[0_5px_0_rgba(40,8,80,0.55)]`}>
-                {l.words?.length ? (
-                  l.words.map((w, wi) => (
-                    <React.Fragment key={`${k}-${wi}`}>
-                      <span
-                        ref={el => {
-                          palavrasRef.current[wi] = el;
-                        }}
-                        className="palavra"
-                      >
-                        {w.w}
-                      </span>
-                      {wi < l.words!.length - 1 ? ' ' : ''}
-                    </React.Fragment>
-                  ))
-                ) : (
-                  <span className="text-emerald-500">{l.text}</span>
-                )}
-              </p>
+              <div className="letra-faixa my-1 max-w-full">
+                <p data-linha className={`${base} ${tam} drop-shadow-[0_5px_0_rgba(40,8,80,0.55)]`}>
+                  {l.words?.length ? (
+                    marcarBacking(l.words.map(w => w.w)).map(({ texto, bv }, wi) => (
+                      <React.Fragment key={`${k}-${wi}`}>
+                        <span
+                          ref={el => {
+                            palavrasRef.current[wi] = el;
+                          }}
+                          className={bv ? 'palavra backing' : 'palavra'}
+                        >
+                          {texto}
+                        </span>
+                        {wi < l.words!.length - 1 ? ' ' : ''}
+                      </React.Fragment>
+                    ))
+                  ) : (
+                    <span className="text-emerald-500"><TextoComBacking texto={l.text} /></span>
+                  )}
+                </p>
+              </div>
             ) : papel === 'proxima' ? (
-              <p className={`${base} ${TAMANHO.proxima} text-white/85 py-1 drop-shadow-[0_3px_0_rgba(40,8,80,0.5)]`}>{l.text}</p>
+              <p data-linha className={`${base} ${tam} text-white/85 py-1 drop-shadow-[0_3px_0_rgba(40,8,80,0.5)]`}><TextoComBacking texto={l.text} /></p>
             ) : (
-              <p className={`${base} ${TAMANHO.pequena} text-white/45 py-0.5 ${papel === 'anterior' ? 'mb-2' : 'mt-1'}`}>{l.text}</p>
+              <p data-linha className={`${base} ${tam} text-white/45 py-0.5 ${papel === 'anterior' ? 'mb-2' : 'mt-1'}`}><TextoComBacking texto={l.text} /></p>
             )}
           </div>
         );
       })}
     </div>
+  );
+}
+
+/** Marca as palavras que estão entre parênteses (backing vocal) */
+function marcarBacking(palavras: string[]): { texto: string; bv: boolean }[] {
+  let dentro = false;
+  return palavras.map(texto => {
+    if (texto.includes('(')) dentro = true;
+    const bv = dentro;
+    if (texto.includes(')')) dentro = false;
+    return { texto, bv };
+  });
+}
+
+/** Texto com os trechos entre parênteses menores e em itálico */
+function TextoComBacking({ texto }: { texto: string }) {
+  const partes = texto.split(/(\([^)]*\)?)/).filter(Boolean);
+  return (
+    <>
+      {partes.map((p, i) => (p.startsWith('(') ? <span key={i} className="backing">{p}</span> : <React.Fragment key={i}>{p}</React.Fragment>))}
+    </>
   );
 }

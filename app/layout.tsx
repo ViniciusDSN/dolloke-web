@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Fredoka, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import Avisos from "./components/Avisos";
 
 // fontes baixadas no build e servidas pelo próprio Dolloke (funciona sem internet)
 const fredoka = Fredoka({
@@ -42,7 +43,10 @@ export default function RootLayout({
       lang="pt-BR"
       className={`${fredoka.variable} ${bricolage.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {children}
+        <Avisos />
+      </body>
     </html>
   );
 }

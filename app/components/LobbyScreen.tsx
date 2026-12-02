@@ -151,7 +151,7 @@ export default function LobbyScreen({
                   <span className="font-display font-extrabold w-5" style={{ color: COR_LUGAR[i] }}>{i + 1}</span>
                   <span className="font-semibold truncate">{e.nome}</span>
                 </span>
-                <span className="font-display font-extrabold tabular-nums">{e.v === 2 ? pts(e.score) : <span className="text-white/50 font-semibold">{e.score} (antigo)</span>}</span>
+                <span className="font-display font-extrabold tabular-nums">{e.v === 2 ? `${pts(e.score)}${e.pct != null ? ` · ${e.pct}%` : ''}` : <span className="text-white/50 font-semibold">{e.score} (antigo)</span>}</span>
               </div>
             ))}
           </div>

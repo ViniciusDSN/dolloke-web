@@ -49,22 +49,102 @@ function pontuarVideo(v: YtResult, busca: Set<string>, consulta: string): number
   return p;
 }
 
+/**
+ * Busca com o filtro "Músicas" do YouTube Music: devolve as faixas dos canais "Artista - Topic",
+ * que são só o áudio do álbum (sem introdução/fim de clipe). Se falhar, a busca segue sem elas.
+ */
+async function buscarMusicas(q: string): Promise<YtResult[]> {
+  const r = await fetch('https://music.youtube.com/youtubei/v1/search?prettyPrint=false', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://music.youtube.com', 'User-Agent': 'Mozilla/5.0' },
+    body: JSON.stringify({
+      context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.20241127.01.00', hl: 'pt', gl: 'BR' } },
+      query: q,
+      params: 'EgWKAQIIAWoKEAkQBRAKEAMQBA==', // filtro "Músicas"
+    }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!r.ok) return [];
+  // JSON interno do YouTube Music, sem tipos publicados: acessado com "?." campo a campo
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  type Json = Record<string, any>;
+  const itens: Json[] = [];
+  const andar = (o: unknown) => {
+    if (!o || typeof o !== 'object') return;
+    const x = o as Json;
+    if (x.musicResponsiveListItemRenderer) itens.push(x.musicResponsiveListItemRenderer);
+    else for (const v of Object.values(x)) andar(v);
+  };
+  andar(await r.json());
+
+  const saida: YtResult[] = [];
+  for (const it of itens.slice(0, 6)) {
+    const runs = (i: number): { text: string }[] =>
+      it.flexColumns?.[i]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
+    const id: string | undefined = it.playlistItemData?.videoId;
+    const titulo = runs(0).map(x => x.text).join('').trim();
+    // "Artista • Álbum • 3:44"
+    const partes = runs(1).map(x => x.text).join('').split(' • ').map(s => s.trim());
+    const durationText = partes.at(-1) || '';
+    if (!id || !titulo || !/^\d+(:\d{2}){1,2}$/.test(durationText)) continue;
+    const seconds = durationText.split(':').reduce((acc, n) => acc * 60 + Number(n), 0);
+    const capas: { url: string }[] = it.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+    const capa = capas.at(-1)?.url?.replace(/=w\d+-h\d+/, '=w544-h544'); // capa do álbum, quadrada
+    saida.push({
+      id,
+      title: titulo,
+      url: `https://www.youtube.com/watch?v=${id}`,
+      thumbnail: capa || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+      author: `${partes[0]} - Topic`,
+      durationText,
+      seconds,
+      audio: true,
+    });
+  }
+  return saida;
+}
+
 export async function GET(request: Request) {
   const q = (new URL(request.url).searchParams.get('q') || '').trim().slice(0, 200);
   if (!q) return NextResponse.json({ error: 'Termo vazio' }, { status: 400 });
   const busca = palavras(q);
 
-  const [yt, lrc] = await Promise.allSettled([
-    ytSearch(q + ' audio'),
+  // a busca do YouTube às vezes falha ou volta vazia: tenta mais uma vez antes de desistir
+  const buscarYt = async () => {
+    try {
+      const r = await ytSearch(q + ' audio');
+      if (r.videos.length) return r;
+    } catch {}
+    return ytSearch(q + ' audio');
+  };
+
+  const [yt, lrc, musicas] = await Promise.allSettled([
+    buscarYt(),
     fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
       headers: { 'User-Agent': UA },
       signal: AbortSignal.timeout(8000),
     }).then(r => (r.ok ? r.json() : [])),
+    buscarMusicas(q),
   ]);
 
+  // faixas só de áudio que batem com a busca (e não são ao vivo/remix/etc., a menos que pedido):
+  // vão para o topo, à frente do clipe oficial
+  const audios =
+    musicas.status === 'fulfilled'
+      ? musicas.value
+          .filter(m => cobertura(busca, `${m.title} ${m.author}`) >= 0.6 && cobertura(busca, m.title) > 0)
+          .filter(m => !RUIM.some(r => r.re.test(m.title) && !r.re.test(q)))
+          // a mesma faixa costuma vir duas vezes (single e álbum): fica a primeira
+          .filter((m, i, l) => l.findIndex(o => normalizar(o.title + o.author) === normalizar(m.title + m.author)) === i)
+          .slice(0, 3)
+      : [];
+  if (musicas.status === 'rejected') console.warn('[search] YouTube Music falhou:', musicas.reason);
+
   let videos: YtResult[] = [];
-  if (yt.status === 'fulfilled') {
-    videos = yt.value.videos.slice(0, 15).map(v => ({
+  if (yt.status === 'fulfilled' || audios.length) {
+    const doYt = yt.status === 'fulfilled' ? yt.value.videos.slice(0, 15) : [];
+    const ids = new Set(audios.map(a => a.id));
+    videos = [...audios, ...doYt.filter(v => !ids.has(v.videoId)).map(v => ({
       id: v.videoId,
       title: v.title,
       url: v.url,
@@ -72,8 +152,8 @@ export async function GET(request: Request) {
       author: v.author.name,
       durationText: v.timestamp,
       seconds: v.seconds,
-    }));
-    const pontos = new Map(videos.map(v => [v.id, pontuarVideo(v, busca, q)]));
+    }))];
+    const pontos = new Map(videos.map(v => [v.id, pontuarVideo(v, busca, q) + (v.audio ? 80 : 0)]));
     videos.sort((a, b) => (pontos.get(b.id) ?? 0) - (pontos.get(a.id) ?? 0));
     videos = videos.slice(0, 8);
   }
@@ -110,7 +190,8 @@ export async function GET(request: Request) {
     lyrics = lyrics.slice(0, 8);
   }
 
-  if (yt.status === 'rejected' && lrc.status === 'rejected') {
+  if (yt.status === 'rejected') console.warn('[search] YouTube falhou:', yt.reason);
+  if (yt.status === 'rejected' && lrc.status === 'rejected' && !audios.length) {
     return NextResponse.json({ error: 'Falha na busca' }, { status: 502 });
   }
   return NextResponse.json({ videos, lyrics });

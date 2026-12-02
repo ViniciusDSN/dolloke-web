@@ -2,7 +2,7 @@
 import React from 'react';
 import type { YtResult, LrcResult } from '../types';
 import { formatTime } from '../utils/audio';
-import { Loader2 } from 'lucide-react';
+import { Download, Loader2, PenLine, VolumeX } from 'lucide-react';
 
 interface SearchResultsProps {
   isSearching: boolean;
@@ -43,9 +43,9 @@ export default function SearchResults({
       {!isSearching && selectedYt && selectedLrc && (
         <button
           onClick={onProcess}
-          className="w-full mb-6 bg-white text-black py-4 md:py-5 rounded-xl md:rounded-2xl font-bold text-base md:text-xl hover:scale-[1.02] active:scale-95 transition-all shadow-xl cursor-pointer"
+          className="w-full mb-6 bg-white text-black py-4 md:py-5 rounded-xl md:rounded-2xl font-bold text-base md:text-xl hover:scale-[1.02] active:scale-95 transition-all shadow-xl cursor-pointer flex items-center justify-center gap-2"
         >
-          ↓ Baixar e Adicionar à Fila
+          <Download className="w-5 h-5" /> Baixar e Adicionar à Fila
         </button>
       )}
 
@@ -81,7 +81,14 @@ export default function SearchResults({
                 >
                   <img src={yt.thumbnail} alt="" loading="lazy" className="w-16 h-11 md:w-20 md:h-14 object-cover rounded-lg md:rounded-xl shrink-0" />
                   <div className="flex-1 min-w-0 flex flex-col justify-center">
-                    <p className="text-xs md:text-sm font-bold line-clamp-1 text-zinc-200">{yt.title}</p>
+                    <p className="text-xs md:text-sm font-bold line-clamp-1 text-zinc-200">
+                      {yt.audio && (
+                        <span className="mr-1.5 align-middle text-[9px] md:text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400">
+                          Só áudio
+                        </span>
+                      )}
+                      {yt.title}
+                    </p>
                     <p className="text-[11px] md:text-xs text-zinc-500 mt-1 truncate">
                       {yt.author} • <span className="font-mono text-zinc-400">{yt.durationText}</span>
                     </p>
@@ -137,15 +144,15 @@ export default function SearchResults({
                   <div className="mt-3 md:mt-4 flex flex-col gap-2.5 md:gap-3 pt-3 md:pt-4 border-t border-zinc-800">
                     <button
                       onClick={onShowManualModal}
-                      className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 py-3 md:py-4 rounded-xl text-xs md:text-sm font-bold transition-colors cursor-pointer"
+                      className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 py-3 md:py-4 rounded-xl text-xs md:text-sm font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
                     >
-                      ✍️ Adicionar letra manualmente
+                      <PenLine className="w-4 h-4" /> Adicionar letra manualmente
                     </button>
                     <button
                       onClick={onProcessNoLyrics}
-                      className="bg-zinc-900 hover:bg-zinc-800 text-zinc-500 py-3 md:py-4 rounded-xl text-xs md:text-sm font-bold transition-colors cursor-pointer"
+                      className="bg-zinc-900 hover:bg-zinc-800 text-zinc-500 py-3 md:py-4 rounded-xl text-xs md:text-sm font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
                     >
-                      🔇 Continuar sem letra
+                      <VolumeX className="w-4 h-4" /> Continuar sem letra
                     </button>
                   </div>
                 )}

@@ -22,6 +22,9 @@ import LetraManualModal from './components/LetraManualModal';
 import LobbyScreen from './components/LobbyScreen';
 import MobileBottomBar from './components/MobileBottomBar';
 import KaraokePlayer from './components/KaraokePlayer';
+import TelaEspera, { RankingNoite, useHistorico } from './components/TelaEspera';
+import { avisar } from '@/lib/client/aviso';
+import AbasCelular, { type AbaCelular } from './components/AbasCelular';
 
 // ==========================================
 // PÁGINA PRINCIPAL
@@ -34,8 +37,16 @@ export default function Home() {
   const router = useRouter();
 
   const [query, setQuery] = useState('');
+  // TV sem música mostra a tela de espera; "Buscar músicas" abre a central
+  const [buscaNaTV, setBuscaNaTV] = useState(false);
+  const historico = useHistorico();
   const biblioteca = useBiblioteca(query);
-  const search = useSearch(() => setQuery(''));
+  // celular: aba aberta; mandou baixar uma música, vai para a fila ver o progresso
+  const [aba, setAba] = useState<AbaCelular>('musicas');
+  const search = useSearch(() => {
+    setQuery('');
+    setAba('fila');
+  });
   const registration = usePlayerRegistration(modo, filaActions, state);
 
   const tocando = state?.tocando ?? null;
@@ -43,6 +54,14 @@ export default function Home() {
   const fila = useMemo(() => state?.fila ?? [], [state]);
   const config = state?.config;
   const ehTela = modo === 'tv' || modo === 'pc';
+
+  // começou uma música: quando ela acabar, a TV volta para a tela de espera
+  const tocandoId = tocando?.filaId ?? null;
+  const [tocandoVisto, setTocandoVisto] = useState(tocandoId);
+  if (tocandoId !== tocandoVisto) {
+    setTocandoVisto(tocandoId);
+    if (tocandoId) setBuscaNaTV(false);
+  }
 
   // celular inscrito na partida vai para a tela de cantar
   const mobilePlayer = registration.mobilePlayer;
@@ -77,9 +96,9 @@ export default function Home() {
 
   const handleCantar = useCallback(async () => {
     const prox = fila.find(m => m.status === 'pronto');
-    if (!prox) return alert('Nenhuma música está pronta na fila ainda!');
+    if (!prox) return avisar('Nenhuma música está pronta na fila ainda!');
     const r = await filaActions.play(prox.id, ehTela ? (modo as 'tv' | 'pc') : undefined);
-    if (!r.ok) return alert(r.erro || 'Não foi possível abrir o lobby.');
+    if (!r.ok) return avisar(r.erro || 'Não foi possível abrir o lobby.');
     if (modo === 'celular' && mobilePlayer) await filaActions.joinLobby(mobilePlayer);
   }, [fila, modo, ehTela, filaActions, mobilePlayer]);
 
@@ -172,6 +191,10 @@ export default function Home() {
   // ==========================================
   const hasPronto = fila.some(i => i.status === 'pronto');
 
+  if (modo === 'tv' && !buscaNaTV) {
+    return <TelaEspera fila={fila} onCantar={handleCantar} onAbrirBusca={() => setBuscaNaTV(true)} />;
+  }
+
   const searchResultsElement = (
     <SearchResults
       isSearching={search.isSearching}
@@ -197,7 +220,7 @@ export default function Home() {
   );
 
   return (
-    <div className="min-h-screen bg-transparent text-zinc-100 font-sans p-3 md:p-8 flex flex-col md:flex-row gap-6 md:gap-8 pb-32">
+    <div className="min-h-screen bg-transparent text-zinc-100 font-sans p-3 md:p-8 flex flex-col md:flex-row gap-6 md:gap-8 pb-56 md:pb-32">
       <div className="flex-1 flex flex-col gap-5 md:gap-6 min-w-0">
         <Header modo={modo} onModoChange={alterarModo} config={config} filaActions={filaActions} conectado={conectado} />
 
@@ -210,17 +233,30 @@ export default function Home() {
           </button>
         )}
 
-        <SearchForm query={query} onQueryChange={setQuery} onSubmit={handleSearch} isSearching={search.isSearching} />
+        {/* celular: uma aba por vez (barra embaixo); a partir de tablet, tudo aparece */}
+        <div className={aba !== 'musicas' ? 'hidden md:block' : ''}>
+          <SearchForm
+            query={query}
+            onQueryChange={setQuery}
+            onSubmit={handleSearch}
+            isSearching={search.isSearching}
+            semNaBiblioteca={Boolean(query.trim()) && biblioteca.items.length === 0}
+          />
+        </div>
 
-        {/* Celular: resultados + fila antes da biblioteca */}
         <div className="block md:hidden">
-          {searchResultsElement}
-          <div className="mt-4">
-            <FilaMusicas fila={fila} jobs={jobs} filaActions={filaActions} />
-          </div>
+          {aba === 'musicas' && searchResultsElement}
+          {aba === 'fila' && <FilaMusicas fila={fila} jobs={jobs} filaActions={filaActions} />}
+          {aba === 'ranking' && (
+            <div className="flex flex-col gap-4">
+              <RankingNoite historico={historico} />
+              <Historico />
+            </div>
+          )}
         </div>
 
         {!(query && biblioteca.items.length === 0) && (
+          <div className={aba !== 'musicas' ? 'hidden md:block' : ''}>
           <Biblioteca
             items={biblioteca.items}
             query={query}
@@ -231,17 +267,15 @@ export default function Home() {
             filaActions={filaActions}
             onRefresh={biblioteca.carregar}
           />
+          </div>
         )}
 
         <div className="hidden md:block">{searchResultsElement}</div>
-
-        <div className="block md:hidden">
-          <Historico />
-        </div>
       </div>
 
       <div className="hidden md:flex w-full md:w-[420px] lg:w-[450px] flex-col gap-6 lg:sticky lg:top-8 h-fit max-h-[90vh] overflow-y-auto custom-scrollbar pr-2">
         <FilaMusicas fila={fila} jobs={jobs} filaActions={filaActions} />
+        <RankingNoite historico={historico} />
         <Historico />
       </div>
 
@@ -254,6 +288,15 @@ export default function Home() {
         />
       )}
 
+      {modo === 'tv' && (
+        <button
+          onClick={() => setBuscaNaTV(false)}
+          className="fixed bottom-6 right-6 z-50 bg-emerald-500 text-zinc-950 font-bold rounded-full px-5 py-3 shadow-xl hover:scale-105 transition-transform cursor-pointer"
+        >
+          Voltar à tela de espera
+        </button>
+      )}
+
       <MobileBottomBar
         state={state}
         modo={modo}
@@ -263,7 +306,9 @@ export default function Home() {
         onEditarPerfil={registration.abrirEditarPerfil}
         onAbrirLobby={handleCantar}
         canOpenLobby={hasPronto}
+        jobs={jobs}
       />
+      <AbasCelular aba={aba} onAba={setAba} naFila={fila.length} />
     </div>
   );
 }

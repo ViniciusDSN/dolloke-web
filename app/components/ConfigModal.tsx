@@ -5,6 +5,7 @@ import type { AppConfig, Dificuldade } from '../types';
 import type { FilaActions } from '../hooks/useFilaActions';
 import { api, type Etapa } from '@/lib/client/api';
 import { X } from 'lucide-react';
+import EnderecoSeguro from './EnderecoSeguro';
 
 interface Props {
   config: AppConfig;
@@ -108,21 +109,17 @@ export default function ConfigModal({ config, filaActions, onClose }: Props) {
             </div>
           </div>
 
-          <Chave ligado={config.graficoAoVivo} onChange={v => set({ graficoAoVivo: v })} titulo="Gráfico de afinação ao vivo" dica="Notas da música e a voz de cada cantor na TV (leve: 30 quadros por segundo)." />
+          <Chave ligado={config.graficoAoVivo} onChange={v => set({ graficoAoVivo: v })} titulo="Pontuação e gráfico ao vivo" dica="Pontos e afinação durante a música, na TV e em todos os celulares. Desligado, ninguém vê os pontos até o fim." />
           <Chave ligado={config.normalizarVolume} onChange={v => set({ normalizarVolume: v })} titulo="Igualar o volume entre músicas" dica="Usa o volume medido de cada música (-14 LUFS). Desligue se não gostar." />
 
-          <Deslizante
-            titulo="Atraso padrão do celular"
-            dica="Ponto de partida para celulares novos; cada celular ajusta o seu na tela dele."
-            valor={config.latencyCelular}
-            onCommit={v => set({ latencyCelular: v })}
-          />
           <Deslizante
             titulo="Atraso dos microfones do PC"
             dica="Compensa o atraso da placa de som na pontuação dos microfones ligados no PC."
             valor={config.latencyPC}
             onCommit={v => set({ latencyPC: v })}
           />
+
+          <EnderecoSeguro />
 
           <div className="py-3">
             <p className="text-sm font-bold text-zinc-200">Reprocessar a biblioteca</p>

@@ -3,7 +3,7 @@
 // ==========================================
 // Cada nota do gabarito vale proporcional à duração. A nota é considerada
 // cantada na proporção do tempo em que a voz ficou dentro da tolerância
-// (em semitons, ignorando a oitava — homem cantando música de mulher vale).
+// (em semitons, ignorando a oitava e o tom: vale a melodia, ver TOM LIVRE).
 
 import type { Dificuldade, NotaAlvo, PitchFrame } from './types';
 
@@ -67,15 +67,69 @@ export interface ResultadoPontuacao {
   atraso: number;
 }
 
-function avaliar(notas: NotaAlvo[], voz: PitchFrame[], dt: number, tol: number, desloc: number) {
+// ==========================================
+// TOM LIVRE
+// Quem canta de ouvido raramente usa o tom do cantor original (homem cantando
+// música de mulher costuma descer 5 a 9 semitons, não uma oitava exata) e o tom
+// ainda escorrega ao longo da música. Então o que vale é a melodia: para cada
+// trecho, descobre em quantos semitons o cantor está deslocado e compara já
+// corrigido. Difícil usa um tom só para a música toda.
+// ==========================================
+
+/** Trecho (s) em que o tom do cantor é reavaliado */
+const TRECHO_TOM = 8;
+/** Meia-vida (s) da estimativa de tom ao vivo */
+const MEIA_VIDA_TOM = 6;
+
+/** Deslocamento (0..11 semitons) que soma ao cantado para chegar no gabarito */
+function deslocamentoDe(m: number, alvo: number): number {
+  return (((Math.round(alvo - m) % 12) + 12) % 12);
+}
+
+function somarTom(h: Float64Array, k: number, peso: number) {
+  h[k] += peso;
+  h[(k + 1) % 12] += peso * 0.5;
+  h[(k + 11) % 12] += peso * 0.5;
+}
+
+function melhorTom(h: Float64Array): number {
+  let melhor = 0;
+  for (let k = 1; k < 12; k++) if (h[k] > h[melhor]) melhor = k;
+  return melhor;
+}
+
+/** Tom de cada trecho (ou um só, se `unico`) para a trilha inteira */
+function tonsPorTrecho(notas: NotaAlvo[], voz: PitchFrame[], desloc: number, unico: boolean): (t: number) => number {
+  const geral = new Float64Array(12);
+  const trechos = new Map<number, Float64Array>();
+  for (const [t0, m] of voz) {
+    const t = t0 - desloc;
+    const i = primeiraNotaAte(notas, t);
+    if (i >= notas.length || notas[i].s - FOLGA_TEMPO > t) continue;
+    const k = deslocamentoDe(m, notas[i].m);
+    somarTom(geral, k, 1);
+    const j = Math.floor(t / TRECHO_TOM);
+    let h = trechos.get(j);
+    if (!h) trechos.set(j, (h = new Float64Array(12)));
+    somarTom(h, k, 1);
+  }
+  const tomGeral = melhorTom(geral);
+  if (unico) return () => tomGeral;
+  const tons = new Map<number, number>();
+  for (const [j, h] of trechos) tons.set(j, h.reduce((a, b) => a + b, 0) >= 6 ? melhorTom(h) : tomGeral);
+  return t => tons.get(Math.floor(t / TRECHO_TOM)) ?? tomGeral;
+}
+
+function avaliar(notas: NotaAlvo[], voz: PitchFrame[], dt: number, tol: number, desloc: number, tom: (t: number) => number) {
   const total = notas.length;
   const acertos = new Float64Array(total);
   for (const [t0, m] of voz) {
     const t = t0 - desloc;
+    const k = tom(t);
     let i = primeiraNotaAte(notas, t);
     // uma voz pode cair na folga de duas notas vizinhas: confere as que cobrem t
     for (; i < total && notas[i].s - FOLGA_TEMPO <= t; i++) {
-      if (distanciaSemitons(m, notas[i].m) <= tol) acertos[i] += dt;
+      if (distanciaSemitons(m + k, notas[i].m) <= tol) acertos[i] += dt;
     }
   }
   let somaPeso = 0;
@@ -107,16 +161,17 @@ export function calcularPontuacao(
   const total = notas.length;
   if (!total) return { score: 0, pct: 0, notasCertas: 0, totalNotas: 0, atraso: 0 };
   const tol = TOLERANCIA_SEMITONS[dificuldade] ?? 1;
+  const unico = dificuldade === 'dificil';
   const voz = frames.filter(f => f[1] > 0).sort((a, b) => a[0] - b[0]);
   const dt = intervaloQuadros(voz);
 
-  let melhor = avaliar(notas, voz, dt, tol, 0);
+  let melhor = avaliar(notas, voz, dt, tol, 0, tonsPorTrecho(notas, voz, 0, unico));
   let atraso = 0;
   if (ajustarAtraso && voz.length) {
     for (let k = -6; k <= 6; k++) {
       if (k === 0) continue;
       const d = k * 0.05;
-      const r = avaliar(notas, voz, dt, tol, d);
+      const r = avaliar(notas, voz, dt, tol, d, tonsPorTrecho(notas, voz, d, unico));
       if (r.credito > melhor.credito + 1e-9) {
         melhor = r;
         atraso = d;
@@ -142,10 +197,19 @@ export class PontuacaoAoVivo {
   private dt = 0.025;
   private ultimoT = -1;
   private pesoTotal = 0;
+  /** histograma do tom do cantor (esquece aos poucos, menos no Difícil) */
+  private tons = new Float64Array(12);
+  private esquecer: boolean;
   constructor(private notas: NotaAlvo[], dificuldade: Dificuldade = 'normal') {
     this.acertos = new Float64Array(notas.length);
     this.tol = TOLERANCIA_SEMITONS[dificuldade] ?? 1;
+    this.esquecer = dificuldade !== 'dificil';
     for (const n of notas) this.pesoTotal += pesoNota(n);
+  }
+
+  /** Tom estimado agora (semitons somados ao cantado) */
+  tomAtual(): number {
+    return melhorTom(this.tons);
   }
 
   /** Último resultado de cada nota tocada agora: true acertou, false errou, null sem voz */
@@ -158,8 +222,16 @@ export class PontuacaoAoVivo {
     if (m <= 0) return null;
     let resultado: boolean | null = null;
     let i = primeiraNotaAte(this.notas, t);
+    if (i < this.notas.length && this.notas[i].s - FOLGA_TEMPO <= t) {
+      if (this.esquecer) {
+        const f = Math.pow(0.5, this.dt / MEIA_VIDA_TOM);
+        for (let k = 0; k < 12; k++) this.tons[k] *= f;
+      }
+      somarTom(this.tons, deslocamentoDe(m, this.notas[i].m), 1);
+    }
+    const tom = melhorTom(this.tons);
     for (; i < this.notas.length && this.notas[i].s - FOLGA_TEMPO <= t; i++) {
-      const ok = distanciaSemitons(m, this.notas[i].m) <= this.tol;
+      const ok = distanciaSemitons(m + tom, this.notas[i].m) <= this.tol;
       if (ok) this.acertos[i] += this.dt;
       resultado = resultado || ok;
     }

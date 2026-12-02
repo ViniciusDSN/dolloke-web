@@ -81,16 +81,45 @@ def _absorver_curtas(runs, minimo=5):
     return runs
 
 
+PERIODICIDADE_MIN = 0.25   # CREPE: abaixo disso o quadro não conta como voz
+
+
+def _f0_crepe(y):
+    """Altura pelo CREPE (rede neural). Aguenta voz distorcida/empilhada e vazamento de instrumento,
+    onde o pyin desiste (ex.: clímax de "the cure", 10 s sem nenhuma nota). None se não estiver instalado."""
+    try:
+        import torch
+        import torchcrepe
+    except Exception:
+        return None
+    x = torch.tensor(np.asarray(y, dtype=np.float32))[None]
+    with torch.no_grad():
+        f0, per = torchcrepe.predict(
+            x, SR, HOP, 65.0, 1050.0, model='tiny', batch_size=512,
+            device='cuda' if torch.cuda.is_available() else 'cpu', return_periodicity=True,
+        )
+    per = torchcrepe.filter.median(per, 3)
+    f0 = f0[0].cpu().numpy()
+    per = per[0].cpu().numpy()
+    return f0, per >= PERIODICIDADE_MIN
+
+
 def gerar_notas(y, log=print):
     """y: voz separada, mono, 16 kHz."""
     import librosa
 
     if len(y) < SR:
         return {'versao': 2, 'notas': []}
-    f0, voiced, _prob = librosa.pyin(
-        y, fmin=65.0, fmax=1050.0, sr=SR, frame_length=1024, hop_length=HOP,
-        resolution=0.2, center=True,
-    )
+    r = _f0_crepe(y)
+    if r is not None:
+        f0, voiced = r
+        metodo = 'crepe'
+    else:
+        f0, voiced, _prob = librosa.pyin(
+            y, fmin=65.0, fmax=1050.0, sr=SR, frame_length=1024, hop_length=HOP,
+            resolution=0.2, center=True,
+        )
+        metodo = 'pyin'
     rms = librosa.feature.rms(y=y, frame_length=1024, hop_length=HOP, center=True)[0]
     n = min(len(f0), len(rms))
     f0, voiced, rms = f0[:n], voiced[:n], rms[:n]
@@ -113,5 +142,5 @@ def gerar_notas(y, log=print):
         if b - a < 6 or m < 36 or m > 96:   # < ~0,1 s ou fora da voz humana
             continue
         notas.append({'s': round(a * QUADRO, 2), 'e': round(b * QUADRO, 2), 'm': int(m)})
-    log(f'Notas: {len(notas)} (quadros com voz: {int(ok.sum())}/{n})')
+    log(f'Notas: {len(notas)} ({metodo}; quadros com voz: {int(ok.sum())}/{n})')
     return {'versao': 2, 'notas': notas}

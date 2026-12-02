@@ -1,6 +1,7 @@
 "use client";
 import React, { useEffect, useState } from 'react';
-import type { BibliotecaItem, LetraData } from '../types';
+import { Loader2, Search, TriangleAlert } from 'lucide-react';
+import type { BibliotecaItem, LetraData, LrcResult } from '../types';
 import { api, type Etapa } from '@/lib/client/api';
 import { useLive } from '@/lib/client/live';
 
@@ -26,6 +27,16 @@ const STATUS: Record<string, string> = {
   transcrita: 'transcrita pelo Whisper',
 };
 
+/** primeira linha cantada (sem tempos nem marcações tipo [Verse 1]) para reconhecer a letra */
+function primeiraLinha(lrc: string | null): string {
+  return (
+    (lrc || '')
+      .split('\n')
+      .map(l => l.replace(/\[[^\]]*\]/g, '').trim())
+      .find(Boolean) || ''
+  );
+}
+
 const ETAPAS: { v: Etapa; nome: string }[] = [
   { v: 'notas', nome: 'Notas' },
   { v: 'letra', nome: 'Letra' },
@@ -40,6 +51,11 @@ export default function PainelMusica({ item, onAbrirEditor }: Props) {
   const [texto, setTexto] = useState('');
   const [etapas, setEtapas] = useState<Etapa[]>(['notas', 'letra']);
   const [msg, setMsg] = useState('');
+  // busca de outra letra no lrclib (troca só a letra, sem baixar a música de novo)
+  const [buscando, setBuscando] = useState(false);
+  const [termo, setTermo] = useState('');
+  const [achadas, setAchadas] = useState<LrcResult[] | null>(null);
+  const [carregando, setCarregando] = useState(false);
 
   useEffect(() => {
     api.letra.obter(item.id).then(setLetra).catch(() => {});
@@ -69,6 +85,42 @@ export default function PainelMusica({ item, onAbrirEditor }: Props) {
     if (r.letra) setLetra(r.letra);
   };
 
+  const pesquisar = async (q: string) => {
+    if (!q.trim()) return;
+    setCarregando(true);
+    try {
+      setAchadas(await api.letra.buscar(q.trim(), item.duracao));
+    } catch {
+      setAchadas([]);
+      setMsg('Não foi possível buscar no lrclib.');
+    } finally {
+      setCarregando(false);
+    }
+  };
+
+  const abrirBusca = () => {
+    if (buscando) return setBuscando(false);
+    const q = [item.titulo, item.artista].filter(Boolean).join(' ');
+    setBuscando(true);
+    setColando(false);
+    setTermo(q);
+    setAchadas(null);
+    pesquisar(q);
+  };
+
+  const usarLetra = async (l: LrcResult) => {
+    const lrc = l.syncedLyrics || l.plainLyrics;
+    if (!lrc) return;
+    const r = await api.letra.salvar(item.id, lrc, true).catch(() => null);
+    if (!r?.ok) {
+      setMsg(r?.erro || 'Não foi possível trocar a letra.');
+      return;
+    }
+    setBuscando(false);
+    setMsg('Letra trocada. O alinhamento automático começou.');
+    if (r.letra) setLetra(r.letra);
+  };
+
   const reprocessar = async () => {
     if (!etapas.length) return;
     const r = await api.reprocessar({ songId: item.id, etapas }).catch(() => null);
@@ -83,7 +135,7 @@ export default function PainelMusica({ item, onAbrirEditor }: Props) {
       </div>
       {item.letraStatus && STATUS[item.letraStatus] && (
         <p className={`text-[11px] font-bold -mt-1 ${item.letraStatus === 'suspeita' ? 'text-amber-400' : 'text-zinc-500'}`}>
-          {item.letraStatus === 'suspeita' ? '⚠ ' : ''}Letra {STATUS[item.letraStatus]}
+          {item.letraStatus === 'suspeita' && <TriangleAlert className="inline w-3.5 h-3.5 -mt-0.5 mr-1" />}Letra {STATUS[item.letraStatus]}
         </p>
       )}
 
@@ -103,12 +155,25 @@ export default function PainelMusica({ item, onAbrirEditor }: Props) {
         </div>
       )}
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          onClick={abrirBusca}
+          className={`py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wide cursor-pointer ${buscando ? 'bg-emerald-500 text-black' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'}`}
+          title="Procura outra letra no lrclib e troca só a letra"
+        >
+          Buscar letra
+        </button>
+        <button
+          onClick={() => {
+            setColando(c => !c);
+            setBuscando(false);
+          }}
+          className="py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] font-black uppercase tracking-wide cursor-pointer"
+        >
+          Colar letra
+        </button>
         <button onClick={onAbrirEditor} className="py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] font-black uppercase tracking-wide cursor-pointer">
           Sincronizar na mão
-        </button>
-        <button onClick={() => setColando(c => !c)} className="py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px] font-black uppercase tracking-wide cursor-pointer">
-          Colar letra
         </button>
         <button
           onClick={() => api.letra.alinhar(item.id).then(() => setMsg('Alinhamento na fila.'))}
@@ -119,6 +184,59 @@ export default function PainelMusica({ item, onAbrirEditor }: Props) {
           Realinhar
         </button>
       </div>
+
+      {buscando && (
+        <div className="flex flex-col gap-2">
+          <form
+            onSubmit={e => {
+              e.preventDefault();
+              pesquisar(termo);
+            }}
+            className="flex gap-2"
+          >
+            <input
+              value={termo}
+              onChange={e => setTermo(e.target.value)}
+              placeholder="Música e artista"
+              className="flex-1 min-w-0 bg-zinc-950 border border-zinc-800 focus:border-emerald-500 rounded-xl px-3 py-2 text-xs text-zinc-100 outline-none"
+            />
+            <button type="submit" disabled={carregando} className="px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 cursor-pointer" title="Buscar">
+              {carregando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+            </button>
+          </form>
+          {achadas && !carregando && achadas.length === 0 && <p className="text-[11px] text-zinc-500 font-bold">Nada encontrado. Tente outro termo.</p>}
+          {achadas && achadas.length > 0 && (
+            <div className="flex flex-col gap-1.5 max-h-60 overflow-y-auto custom-scrollbar pr-1">
+              {achadas.map(l => {
+                const dif = item.duracao ? Math.round(l.duration - item.duracao) : null;
+                const perto = dif !== null && Math.abs(dif) <= 3;
+                return (
+                  <button
+                    key={l.id}
+                    onClick={() => usarLetra(l)}
+                    className="text-left bg-zinc-950/60 border border-zinc-800 hover:border-emerald-500 rounded-xl px-3 py-2 cursor-pointer transition-colors"
+                    title="Usar esta letra"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-zinc-200 truncate flex-1">
+                        {l.artistName} - {l.trackName}
+                      </span>
+                      <span className={`text-[10px] font-mono shrink-0 ${perto ? 'text-emerald-400' : 'text-zinc-500'}`}>
+                        {Math.floor(l.duration / 60)}:{String(Math.round(l.duration % 60)).padStart(2, '0')}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-500 truncate mt-0.5">
+                      <span className={l.syncedLyrics ? 'text-sky-400' : 'text-amber-400'}>{l.syncedLyrics ? 'Com tempo' : 'Sem tempo'}</span>
+                      {' · '}
+                      {primeiraLinha(l.syncedLyrics || l.plainLyrics)}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {colando && (
         <div className="flex flex-col gap-2">

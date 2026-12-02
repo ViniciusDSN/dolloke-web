@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import type { Modo, AppConfig } from '../types';
 import type { FilaActions } from '../hooks/useFilaActions';
-import { TvMinimal, Mic, Smartphone, Settings } from 'lucide-react';
+import { TvMinimal, Mic, Smartphone, Settings, ChevronDown } from 'lucide-react';
 import ConfigModal from './ConfigModal';
 
 interface HeaderProps {
@@ -22,6 +22,7 @@ const MODOS = [
 
 export default function Header({ modo, onModoChange, config, filaActions, conectado = true }: HeaderProps) {
   const [abrirConfig, setAbrirConfig] = useState(false);
+  const [trocarModo, setTrocarModo] = useState(false);
   const scoringEnabled = config?.scoringEnabled !== false;
 
   return (
@@ -34,7 +35,7 @@ export default function Header({ modo, onModoChange, config, filaActions, conect
           </span>
         )}
       </div>
-      <div className="flex flex-col sm:flex-row items-center gap-3 md:gap-4">
+      <div className="flex flex-row flex-wrap justify-center items-center gap-2 md:gap-4">
         {filaActions && config && (
           <button
             onClick={() => setAbrirConfig(true)}
@@ -48,11 +49,24 @@ export default function Header({ modo, onModoChange, config, filaActions, conect
           </button>
         )}
 
+        {/* no celular a troca de modo fica escondida: um toque sem querer viraria a tela de TV */}
+        {modo === 'celular' && !trocarModo ? (
+          <button
+            onClick={() => setTrocarModo(true)}
+            className="flex items-center gap-1.5 px-3 h-11 rounded-xl border border-zinc-800 bg-zinc-950 text-zinc-500 text-xs font-bold cursor-pointer"
+            title="Trocar o modo deste aparelho"
+          >
+            <Smartphone className="w-3.5 h-3.5" /> Celular <ChevronDown className="w-3.5 h-3.5" />
+          </button>
+        ) : (
         <div className="flex gap-1.5 md:gap-2 bg-zinc-950 p-1.5 md:p-2 rounded-xl md:rounded-2xl border border-zinc-800">
           {MODOS.map(({ key, label, icon: Icon, ativo }) => (
             <button
               key={key}
-              onClick={() => onModoChange(key)}
+              onClick={() => {
+                onModoChange(key);
+                setTrocarModo(false);
+              }}
               className={`px-3 md:px-4 py-2.5 md:py-3 rounded-lg md:rounded-xl font-bold text-xs md:text-sm transition-all flex items-center gap-1.5 md:gap-2 cursor-pointer border ${
                 modo === key ? ativo : 'border-transparent text-zinc-500 hover:text-zinc-300'
               }`}
@@ -62,6 +76,7 @@ export default function Header({ modo, onModoChange, config, filaActions, conect
             </button>
           ))}
         </div>
+        )}
       </div>
 
       {abrirConfig && config && filaActions && <ConfigModal config={config} filaActions={filaActions} onClose={() => setAbrirConfig(false)} />}

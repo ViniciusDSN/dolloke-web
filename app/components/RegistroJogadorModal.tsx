@@ -1,5 +1,6 @@
 "use client";
 import React from 'react';
+import { Camera } from 'lucide-react';
 import type { Modo, AudioDevice } from '../types';
 
 interface RegistroJogadorModalProps {
@@ -62,9 +63,9 @@ export default function RegistroJogadorModal({
             </div>
             <button
               onClick={onCapturar}
-              className="w-full py-4 md:py-5 bg-emerald-500 text-black rounded-xl md:rounded-2xl font-bold text-lg md:text-xl hover:scale-105 transition-transform shadow-xl cursor-pointer"
+              className="w-full py-4 md:py-5 bg-emerald-500 text-black rounded-xl md:rounded-2xl font-bold text-lg md:text-xl hover:scale-105 transition-transform shadow-xl cursor-pointer flex items-center justify-center gap-2"
             >
-              📸 CAPTURAR
+              <Camera className="w-5 h-5" /> CAPTURAR
             </button>
             <button onClick={onCancelarCamera} className="text-zinc-500 font-bold hover:text-white transition-colors cursor-pointer">
               Cancelar Câmera
@@ -122,9 +123,9 @@ export default function RegistroJogadorModal({
 
             <button
               onClick={onTirarFoto}
-              className="w-full py-4 md:py-5 bg-indigo-600 text-white rounded-xl md:rounded-2xl font-bold text-base md:text-lg hover:scale-105 transition-transform shadow-xl cursor-pointer"
+              className="w-full py-4 md:py-5 bg-indigo-600 text-white rounded-xl md:rounded-2xl font-bold text-base md:text-lg hover:scale-105 transition-transform shadow-xl cursor-pointer flex items-center justify-center gap-2"
             >
-              {isEditMode ? 'ALTERAR FOTO 📸' : 'TIRAR FOTO 📸'}
+              <Camera className="w-5 h-5" /> {isEditMode ? 'ALTERAR FOTO' : 'TIRAR FOTO'}
             </button>
             {isEditMode && editingFoto && (
               <div className="w-full flex items-center justify-center">

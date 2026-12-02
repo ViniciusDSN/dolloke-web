@@ -5,6 +5,7 @@ import { api } from '@/lib/client/api';
 import { formatTime, gerarLrc } from '@/lib/shared/lyrics';
 import type { LetraData } from '../types';
 import { Pause, Play, RotateCcw, X } from 'lucide-react';
+import { avisar } from '@/lib/client/aviso';
 
 // ==========================================
 // EDITOR DE SINCRONIA
@@ -195,7 +196,7 @@ export default function EditorSincronia({ songId, titulo, onClose, onSalvo }: Pr
     const r = await api.letra.salvar(songId, lrc, alinhar).catch(() => null);
     setSalvando(false);
     if (!r?.ok) {
-      alert(r?.erro || 'Não foi possível salvar a letra.');
+      avisar(r?.erro || 'Não foi possível salvar a letra.');
       return;
     }
     onSalvo?.();

@@ -3,9 +3,10 @@ import React, { useState } from 'react';
 import type { BibliotecaItem, OrdemTipo, OrdemDirecao } from '../types';
 import type { FilaActions } from '../hooks/useFilaActions';
 import { api } from '@/lib/client/api';
-import { Music, Trophy } from 'lucide-react';
+import { Music, Trophy, TriangleAlert } from 'lucide-react';
 import PainelMusica from './PainelMusica';
 import EditorSincronia from './EditorSincronia';
+import { avisar } from '@/lib/client/aviso';
 
 const pts = (n: number) => Math.round(n).toLocaleString('pt-BR');
 const ROTULO_LETRA: Record<string, string> = { palavra: '', linha: 'letra por linha', texto: 'letra sem tempo', nenhuma: 'sem letra' };
@@ -41,7 +42,7 @@ export default function Biblioteca({
 
   const handleAddToQueue = async (item: BibliotecaItem) => {
     const r = await filaActions.addSong(item.id);
-    if (!r.ok && r.erro) alert(r.erro);
+    if (!r.ok && r.erro) avisar(r.erro);
   };
 
   return (
@@ -108,12 +109,12 @@ export default function Biblioteca({
                 <div className="flex items-center gap-2 mt-0.5 min-w-0">
                   {item.leaderboard.length > 0 && (
                     <p className="text-xs text-amber-500 font-bold tracking-wider uppercase leading-none flex items-center gap-1 truncate">
-                      <Trophy className="w-3 h-3 shrink-0" /> {item.leaderboard[0].nome} ({item.leaderboard[0].v === 2 ? `${pts(item.leaderboard[0].score)} pts` : `${item.leaderboard[0].score}, antigo`})
+                      <Trophy className="w-3 h-3 shrink-0" /> {item.leaderboard[0].nome} ({item.leaderboard[0].v === 2 ? `${pts(item.leaderboard[0].score)} pts${item.leaderboard[0].pct != null ? ` · ${item.leaderboard[0].pct}%` : ''}` : `${item.leaderboard[0].score}, antigo`})
                     </p>
                   )}
                   {(ROTULO_LETRA[item.letra] || item.letraStatus === 'suspeita') && (
                     <span className={`text-[11px] font-bold uppercase tracking-wider shrink-0 ${item.letraStatus === 'suspeita' ? 'text-amber-400' : 'text-zinc-600'}`}>
-                      {item.letraStatus === 'suspeita' ? '⚠ conferir letra' : ROTULO_LETRA[item.letra]}
+                      {item.letraStatus === 'suspeita' ? <><TriangleAlert className="inline w-3 h-3 -mt-0.5 mr-0.5" />conferir letra</> : ROTULO_LETRA[item.letra]}
                     </span>
                   )}
                 </div>
@@ -204,7 +205,7 @@ export default function Biblioteca({
                             ) : (
                               <span className="text-xs font-bold text-zinc-200 truncate">{entry.nome}</span>
                             )}
-                            <span className="text-[11px] font-mono text-zinc-500 mt-0.5">{entry.v === 2 ? `${pts(entry.score)} pts` : `${entry.score} (sistema antigo)`}</span>
+                            <span className="text-[11px] font-mono text-zinc-500 mt-0.5">{entry.v === 2 ? `${pts(entry.score)} pts${entry.pct != null ? ` · ${entry.pct}%` : ''}` : `${entry.score} (sistema antigo)`}</span>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {isEditingThis ? (
@@ -213,7 +214,7 @@ export default function Biblioteca({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    if (!tempLeaderboardName.trim()) return alert('O nome não pode ser vazio!');
+                                    if (!tempLeaderboardName.trim()) return avisar('O nome não pode ser vazio!');
                                     const updated = editingItem.leaderboard!.map((e, idx) => 
                                       idx === index ? { ...e, nome: tempLeaderboardName.trim() } : e
                                     );
@@ -224,7 +225,7 @@ export default function Biblioteca({
                                         setEditingLeaderboardIndex(null);
                                         onRefresh();
                                       }
-                                    }).catch(() => alert('Erro ao atualizar leaderboard.'));
+                                    }).catch(() => avisar('Erro ao atualizar leaderboard.'));
                                   }}
                                   className="p-1.5 hover:bg-zinc-800 rounded-lg text-emerald-500 hover:text-emerald-400 transition-colors cursor-pointer"
                                   title="Salvar nome"
@@ -277,7 +278,7 @@ export default function Biblioteca({
                                         setEditingItem({ ...editingItem, leaderboard: updated });
                                         onRefresh();
                                       }
-                                    }).catch(() => alert('Erro ao remover pontuação.'));
+                                    }).catch(() => avisar('Erro ao remover pontuação.'));
                                   }}
                                   className="p-1.5 hover:bg-zinc-850 rounded-lg text-zinc-500 hover:text-red-500 transition-colors cursor-pointer"
                                   title="Excluir pontuação"
@@ -313,7 +314,7 @@ export default function Biblioteca({
                   
                   <button
                     onClick={async () => {
-                      if (!tempTitle.trim()) return alert('O título não pode ser vazio!');
+                      if (!tempTitle.trim()) return avisar('O título não pode ser vazio!');
                       try {
                         const res = await api.biblioteca.editar(editingItem.id, tempTitle.trim(), tempArtista.trim());
                         if (res.success) {
@@ -322,10 +323,10 @@ export default function Biblioteca({
                           setEditingLeaderboardIndex(null);
                           setTempLeaderboardName('');
                         } else {
-                          alert('Erro ao renomear música.');
+                          avisar('Erro ao renomear música.');
                         }
                       } catch {
-                        alert('Erro de conexão.');
+                        avisar('Erro de conexão.');
                       }
                     }}
                     className="flex-1 bg-emerald-500 text-black hover:bg-emerald-400 py-3 rounded-xl font-bold text-xs transition-all cursor-pointer"
@@ -373,10 +374,10 @@ export default function Biblioteca({
                           setEditingLeaderboardIndex(null);
                           setTempLeaderboardName('');
                         } else {
-                          alert('Erro ao excluir música.');
+                          avisar('Erro ao excluir música.');
                         }
                       } catch {
-                        alert('Erro de conexão.');
+                        avisar('Erro de conexão.');
                       }
                     }}
                     className="flex-1 bg-red-650 hover:bg-red-500 text-white py-3 rounded-xl font-bold text-xs cursor-pointer"

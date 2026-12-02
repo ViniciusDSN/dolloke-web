@@ -44,6 +44,21 @@ interface Interno {
   telas?: { tv: number; pc: number };
 }
 
+/** Guarda a trilha de voz enviada (diagnóstico da pontuação); mantém só as 30 mais novas */
+function guardarTrilha(songId: string, j: Jogador, frames: PitchFrame[], r: { score: number; pct: number; atraso: number }) {
+  try {
+    const dir = path.join(PATHS.JOBS_DIR, 'vozes');
+    fs.mkdirSync(dir, { recursive: true });
+    const nome = `${Date.now()}_${songId}_${j.id}.json`.replace(/[^\w.-]/g, '_');
+    const meta = { songId, nome: j.nome, local: Boolean(j.deviceId), canal: j.canal ?? null, ...r };
+    fs.writeFileSync(path.join(dir, nome), JSON.stringify({ meta, frames }));
+    const velhos = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort().slice(0, -30);
+    for (const f of velhos) fs.rmSync(path.join(dir, f), { force: true });
+  } catch (e) {
+    console.warn('[Dolloke] não guardou a trilha de voz:', e);
+  }
+}
+
 const g = globalThis as unknown as { __dollokeStore?: Interno };
 const S: Interno =
   g.__dollokeStore ??
@@ -560,6 +575,7 @@ export function aplicarAcao(body: Body): { ok: boolean; erro?: string; dados?: u
         }
       }
       const r = calcularPontuacao(notasDaMusica(st.tocando.songId), limpos, st.config.dificuldade);
+      guardarTrilha(st.tocando.songId, player, limpos, r);
       player.score = r.score;
       player.pct = r.pct;
       player.atraso = r.atraso;
@@ -576,7 +592,7 @@ export function aplicarAcao(body: Body): { ok: boolean; erro?: string; dados?: u
         try {
           t.recordes = registrarRecordes(
             t.songId,
-            st.jogadores.map(j => ({ nome: j.nome, score: j.score })),
+            st.jogadores.map(j => ({ nome: j.nome, score: j.score, pct: j.pct })),
           ).slice(0, 5);
         } catch (e) {
           console.error('[Dolloke] falha ao gravar recordes:', e);

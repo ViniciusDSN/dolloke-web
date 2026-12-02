@@ -2,6 +2,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import type { Modo, MobilePlayer, AudioDevice, LiveState } from '../types';
 import type { FilaActions } from './useFilaActions';
+import { avisar } from '@/lib/client/aviso';
 
 const CHAVE_CELULAR = 'mobilePlayer';
 const CHAVE_PC = 'dolloke_cantores_pc';
@@ -120,7 +121,7 @@ export function usePlayerRegistration(modo: Modo, filaActions: FilaActions, stat
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
       if (videoRef.current) videoRef.current.srcObject = stream;
     } catch {
-      alert('Sem acesso à câmera!');
+      avisar('Sem acesso à câmera!');
       setIsCapturing(false);
     }
   }, []);

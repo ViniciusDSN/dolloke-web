@@ -2,6 +2,7 @@
 import { useState, useCallback } from 'react';
 import { api } from '@/lib/client/api';
 import type { YtResult, LrcResult } from '../types';
+import { avisar } from '@/lib/client/aviso';
 
 /** "Artista - Topic" -> "Artista" */
 const limparCanal = (s: string) => s.replace(/\s*-\s*Topic$/i, '').trim();
@@ -46,8 +47,9 @@ export function useSearch(onDownloadStarted?: () => void) {
       if (videos[0]) setSelectedYt(videos[0]);
       if (letras[0]) setSelectedLrc(letras[0]);
       setSearchDone(true);
+      if (!videos.length) avisar('O YouTube não devolveu nenhum vídeo. Tente buscar de novo.');
     } catch {
-      alert('Erro na busca.');
+      avisar('Erro na busca.');
     } finally {
       setIsSearching(false);
     }
@@ -71,7 +73,7 @@ export function useSearch(onDownloadStarted?: () => void) {
         r = { ok: false, erro: 'Sem conexão com o servidor' };
       }
       if (!r.ok) {
-        alert(r.erro || 'Não foi possível adicionar a música.');
+        avisar(r.erro || 'Não foi possível adicionar a música.');
         return;
       }
       resetState();

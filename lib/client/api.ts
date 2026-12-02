@@ -74,6 +74,12 @@ export const api = {
     salvar: (songId: string, lrc: string, alinhar = true) =>
       post<{ ok: boolean; erro?: string; letra?: LetraData }>(`/api/letra/${encodeURIComponent(songId)}`, { action: 'SALVAR', lrc, alinhar }),
     alinhar: (songId: string) => post<{ ok: boolean }>(`/api/letra/${encodeURIComponent(songId)}`, { action: 'ALINHAR' }),
+    /** só letras no lrclib; as de duração mais perto de `dur` vêm primeiro */
+    buscar: async (q: string, dur?: number): Promise<LrcResult[]> => {
+      const r = await fetch(`/api/lrclib?q=${encodeURIComponent(q)}${dur ? `&dur=${Math.round(dur)}` : ''}`);
+      if (!r.ok) throw new Error('Falha na busca');
+      return ((await r.json()) as { letras?: LrcResult[] }).letras ?? [];
+    },
   },
 
   /** pacotinho de afinação ao vivo (celular -> TV) */

@@ -1,5 +1,5 @@
 "use client";
-import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { AppConfig, FilaItem, Jogador, LetraData, NotaAlvo, Tocando } from '@/lib/shared/types';
 import { obterMotor, type MotorAudio } from '@/lib/client/motorAudio';
 import { api } from '@/lib/client/api';
@@ -11,7 +11,7 @@ import { TOLERANCIA_SEMITONS } from '@/lib/shared/scoring';
 import { formatTime } from '@/lib/shared/lyrics';
 import LetraAoVivo from './LetraAoVivo';
 import GraficoAfinacaoView from './GraficoAfinacao';
-import { CabecalhoMusica, Cantores, FilaCard, FundoCapa } from './Palco';
+import { CabecalhoMusica, Cantores, FilaCard, FundoCapa, ProximaMusica } from './Palco';
 import Podium from './Podium';
 import { useMicsLocais } from '../hooks/useMicsLocais';
 
@@ -56,6 +56,29 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   const [contagem, setContagem] = useState(3);
   const [letra, setLetra] = useState<LetraData | null>(null);
   const [letraDe, setLetraDe] = useState<string | null>(null);
+  // introdução longa: o cabeçalho (vinil + título) vai para o centro e volta ao canto antes da letra.
+  // Só transform (posição/escala), que a TV faz na placa de vídeo sem redesenhar.
+  const [introAtiva, setIntroAtiva] = useState(false);
+  const cabecalhoRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = cabecalhoRef.current;
+    if (!el) return;
+    if (!introAtiva) {
+      el.style.transform = '';
+      return;
+    }
+    // mede onde ele fica no canto (sem transform) e calcula o caminho até o centro
+    const transicao = el.style.transition;
+    el.style.transition = 'none';
+    el.style.transform = '';
+    const r = el.getBoundingClientRect();
+    void el.offsetWidth;
+    el.style.transition = transicao;
+    const escala = Math.min(1.7, (window.innerWidth * 0.9) / Math.max(1, r.width));
+    const dx = window.innerWidth / 2 - (r.left + r.width / 2);
+    const dy = window.innerHeight * 0.34 - (r.top + r.height / 2);
+    el.style.transform = `translate(${dx}px, ${dy}px) scale(${escala})`;
+  }, [introAtiva]);
   const letraCarregando = letraDe !== tocando.songId;
   const [notas, setNotas] = useState<NotaAlvo[]>([]);
   const [bloqueado, setBloqueado] = useState(false);
@@ -365,6 +388,7 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
             <h1 className="font-display text-4xl md:text-6xl font-extrabold text-white mb-4 drop-shadow-[0_4px_0_rgba(40,8,80,0.5)]">Show concluído!</h1>
             <p className="text-white/80 text-base md:text-xl font-semibold animate-pulse">Obrigado por cantar! Voltando em instantes...</p>
           </div>
+          <ProximaMusica fila={fila} atraso={0.8} />
         </div>
       );
     }
@@ -391,6 +415,7 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
         <div className="relative z-10 w-full h-full flex items-center justify-center">
           <Podium jogadores={lista} isTV={isTV} leaderboard={tocando.recordes} fila={fila} />
         </div>
+        <ProximaMusica fila={fila} atraso={4} />
       </div>
     );
   }
@@ -465,16 +490,21 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
       <div className="relative z-10 h-full w-full flex flex-col px-[4vw] pt-[3vh] pb-[2.5vh]">
         {/* topo: música + a seguir */}
         <div className="flex items-start justify-between gap-6 shrink-0">
-          <CabecalhoMusica titulo={tocando.titulo} artista={tocando.artista} capaUrl={tocando.capaUrl} />
+          <div ref={cabecalhoRef} className="relative z-20 min-w-0 origin-center transition-transform duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)] will-change-transform">
+            <CabecalhoMusica titulo={tocando.titulo} artista={tocando.artista} capaUrl={tocando.capaUrl} vinil girando={tocandoAgora} />
+          </div>
           <FilaCard fila={fila} className="hidden md:block shrink-0" />
         </div>
 
-        {/* meio: cantores + gráfico */}
+        {/* meio: cantores + gráfico (sem gráfico, a letra fica aqui, no centro da tela) */}
         <div className="flex-1 min-h-0 flex items-center gap-[2vw] py-[2vh]">
-          <div className="shrink-0 w-[clamp(150px,18vw,340px)] hidden md:block">
+          <div className={`shrink-0 hidden md:block ${mostrarGrafico ? 'w-[clamp(150px,18vw,340px)]' : 'w-[clamp(120px,12vw,240px)]'}`}>
             <Cantores jogadores={jogadores} />
           </div>
-          <div className="flex-1 min-w-0 h-full flex items-center">
+          <div className="flex-1 min-w-0 h-full flex items-center justify-center">
+            {!mostrarGrafico && (
+              <LetraAoVivo letra={letra} getPos={getPos} tocando={tocandoAgora} isTV={isTV} duracao={duracao} carregando={letraCarregando} onIntro={setIntroAtiva} />
+            )}
             {mostrarGrafico && (
               <div className="w-full h-[min(26vh,260px)]">
                 <GraficoAfinacaoView
@@ -492,13 +522,15 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
               </div>
             )}
           </div>
-          <div className="shrink-0 w-[clamp(150px,18vw,340px)] hidden md:block" />
+          <div className={`shrink-0 hidden md:block ${mostrarGrafico ? 'w-[clamp(150px,18vw,340px)]' : 'w-[clamp(120px,12vw,240px)]'}`} />
         </div>
 
-        {/* letra */}
-        <div className="shrink-0 flex justify-center">
-          <LetraAoVivo letra={letra} getPos={getPos} tocando={tocandoAgora} isTV={isTV} duracao={duracao} carregando={letraCarregando} />
-        </div>
+        {/* letra embaixo, quando o gráfico ocupa o meio */}
+        {mostrarGrafico && (
+          <div className="shrink-0 flex justify-center">
+            <LetraAoVivo letra={letra} getPos={getPos} tocando={tocandoAgora} isTV={isTV} duracao={duracao} carregando={letraCarregando} onIntro={setIntroAtiva} />
+          </div>
+        )}
 
         {/* tempo / controles */}
         <div className="shrink-0 mt-[2vh]">

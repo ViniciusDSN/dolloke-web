@@ -123,14 +123,20 @@ export function salvarLeaderboard(id: string, lb: LeaderboardEntry[]): void {
   const dir = songDir(id);
   if (!dir || !fs.existsSync(dir)) throw new Error('Música não encontrada');
   const limpo = ordenarLeaderboard(
-    lb.map(e => ({ nome: String(e.nome).slice(0, 40), score: Math.round(Number(e.score) || 0), date: e.date, v: e.v === 2 ? 2 : undefined })),
+    lb.map(e => ({
+      nome: String(e.nome).slice(0, 40),
+      score: Math.round(Number(e.score) || 0),
+      pct: typeof e.pct === 'number' && e.pct >= 0 && e.pct <= 100 ? Math.round(e.pct) : undefined,
+      date: e.date,
+      v: e.v === 2 ? 2 : undefined,
+    })),
   );
   fs.writeFileSync(path.join(dir, 'leaderboard.json'), JSON.stringify(limpo, null, 2), 'utf-8');
   invalidarBiblioteca();
 }
 
 /** Guarda o melhor resultado de cada cantor na música */
-export function registrarRecordes(id: string, resultados: { nome: string; score: number }[]): LeaderboardEntry[] {
+export function registrarRecordes(id: string, resultados: { nome: string; score: number; pct?: number }[]): LeaderboardEntry[] {
   const lb = lerLeaderboard(id);
   for (const r of resultados) {
     const nome = r.nome.trim();
@@ -139,9 +145,10 @@ export function registrarRecordes(id: string, resultados: { nome: string; score:
     if (atual) {
       if (r.score > atual.score) {
         atual.score = r.score;
+        atual.pct = r.pct;
         atual.date = Date.now();
       }
-    } else lb.push({ nome, score: r.score, date: Date.now(), v: 2 });
+    } else lb.push({ nome, score: r.score, pct: r.pct, date: Date.now(), v: 2 });
   }
   salvarLeaderboard(id, lb);
   return lerLeaderboard(id);

@@ -93,7 +93,7 @@ if (-not (Test-Path $mpy)) {
 }
 Rodar $mpy @('-m', 'pip', 'install', '-q', '--upgrade', 'pip')
 Rodar $mpy @('-m', 'pip', 'install', '-q', 'torch==2.8.0', 'torchaudio==2.8.0', '--index-url', 'https://download.pytorch.org/whl/cpu')
-Rodar $mpy @('-m', 'pip', 'install', '-q', 'librosa==1.0.1', 'numpy==2.3.5', 'scipy==1.18.1', 'soundfile==0.14.0', 'numba==0.68.1', 'Unidecode==1.4.0')
+Rodar $mpy @('-m', 'pip', 'install', '-q', 'librosa==1.0.1', 'numpy==2.3.5', 'scipy==1.18.1', 'soundfile==0.14.0', 'numba==0.68.1', 'Unidecode==1.4.0', 'torchcrepe==0.0.24')
 Rodar $mpy @('-m', 'pip', 'install', '-q', '-U', 'yt-dlp', 'yt-dlp-ejs')
 
 # ------------------------------------------------------------------

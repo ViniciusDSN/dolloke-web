@@ -72,6 +72,8 @@ export interface Jogador {
 export interface LeaderboardEntry {
   nome: string;
   score: number;
+  /** % de notas certas na música (só pontuação nova) */
+  pct?: number;
   date?: number;
   /** 2 = pontuação nova (0-10000). Sem versão = sistema antigo (contagem de notas). */
   v?: number;
@@ -182,6 +184,8 @@ export interface YtResult {
   author: string;
   durationText: string;
   seconds: number;
+  /** faixa de áudio do YouTube Music (canal "Artista - Topic"): só a música, sem partes do clipe */
+  audio?: boolean;
 }
 
 export interface LrcResult {

@@ -1,5 +1,6 @@
 "use client";
 import React from 'react';
+import { ArrowDown, ArrowUp, Music, RotateCcw, Shuffle } from 'lucide-react';
 import type { FilaItem, JobInfo } from '../types';
 import { api } from '@/lib/client/api';
 import type { FilaActions } from '../hooks/useFilaActions';
@@ -31,7 +32,7 @@ export default function FilaMusicas({ fila, jobs, filaActions }: FilaMusicasProp
             className="ml-auto text-xs font-bold uppercase tracking-wider text-zinc-400 bg-zinc-800 hover:bg-zinc-700 hover:text-white px-3 py-1.5 rounded-xl transition-all cursor-pointer active:scale-95 flex items-center gap-1.5"
             title="Embaralhar fila"
           >
-            🔀 Embaralhar
+            <Shuffle className="w-3.5 h-3.5" /> Embaralhar
           </button>
         )}
       </h2>
@@ -64,7 +65,7 @@ export default function FilaMusicas({ fila, jobs, filaActions }: FilaMusicasProp
                 {item.capaUrl ? (
                   <img src={item.capaUrl} className="w-12 h-12 md:w-14 md:h-14 object-cover rounded-lg md:rounded-xl shadow-sm" alt="" />
                 ) : (
-                  <div className="w-12 h-12 md:w-14 md:h-14 rounded-lg md:rounded-xl bg-zinc-800 flex items-center justify-center text-zinc-500">🎵</div>
+                  <div className="w-12 h-12 md:w-14 md:h-14 rounded-lg md:rounded-xl bg-zinc-800 flex items-center justify-center text-zinc-500"><Music className="w-5 h-5" /></div>
                 )}
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-sm truncate text-zinc-200">{item.titulo}</p>
@@ -105,7 +106,7 @@ export default function FilaMusicas({ fila, jobs, filaActions }: FilaMusicasProp
                       onClick={() => api.jobs.repetir(item.jobId!)}
                       className="text-amber-400 bg-amber-500/10 hover:bg-amber-500 hover:text-black px-4 md:px-5 py-1.5 md:py-2 rounded-lg md:rounded-xl transition-colors cursor-pointer font-bold text-xs flex items-center gap-1.5"
                     >
-                      ↻ Tentar de novo
+                      <RotateCcw className="w-3.5 h-3.5" /> Tentar de novo
                     </button>
                   ) : (
                     <>
@@ -114,14 +115,14 @@ export default function FilaMusicas({ fila, jobs, filaActions }: FilaMusicasProp
                         className="text-zinc-400 hover:text-white bg-zinc-800 px-3 md:px-4 py-1.5 md:py-2 rounded-lg md:rounded-xl transition-colors cursor-pointer text-sm"
                         title="Subir"
                       >
-                        ↑
+                        <ArrowUp className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => filaActions.moveInQueue(index, 1)}
                         className="text-zinc-400 hover:text-white bg-zinc-800 px-3 md:px-4 py-1.5 md:py-2 rounded-lg md:rounded-xl transition-colors cursor-pointer text-sm"
                         title="Descer"
                       >
-                        ↓
+                        <ArrowDown className="w-4 h-4" />
                       </button>
                     </>
                   )}

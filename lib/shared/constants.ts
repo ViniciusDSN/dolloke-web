@@ -13,7 +13,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   scoringEnabled: true,
   normalizarVolume: true,
   dificuldade: 'normal',
-  graficoAoVivo: true,
+  graficoAoVivo: false,
 };
 
 /** Loudness alvo da normalização (LUFS) */

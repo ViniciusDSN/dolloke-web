@@ -11,6 +11,7 @@ import type { GraficoAfinacao } from '@/lib/client/grafico';
 import GraficoAfinacaoView from './GraficoAfinacao';
 import { Capa, FundoCapa } from './Palco';
 import { AlertCircle, Flame, Loader2, Pause, Play, SkipForward, SlidersHorizontal, User } from 'lucide-react';
+import { useDoisToques } from '../hooks/useDoisToques';
 
 // ==========================================
 // CELULAR DO CANTOR
@@ -28,6 +29,53 @@ interface Props {
 
 const CHAVE_LATENCIA = 'dolloke_latencia_celular';
 const pts = (n: number) => Math.round(n).toLocaleString('pt-BR');
+
+/**
+ * Quanto corrigir o atraso do microfone (s), ou null para não mexer.
+ * A pontuação final já compensa até 0,3 s; isso só deixa o "Perfeito!" e o gráfico na hora certa.
+ * Para não ficar mexendo à toa: só confia com 25%+ das notas; 0,2 s+ corrige na hora;
+ * entre 0,1 e 0,2 s espera a música seguinte confirmar o mesmo lado (e usa a média das duas).
+ */
+const CHAVE_ATRASO_PENDENTE = 'dolloke_atraso_pendente';
+function decidirAjusteAtraso(medido: number, pct: number): number | null {
+  if (pct < 25) return null;
+  let pendente: number | null = null;
+  try {
+    const s = localStorage.getItem(CHAVE_ATRASO_PENDENTE);
+    pendente = s !== null && Number.isFinite(Number(s)) ? Number(s) : null;
+    localStorage.removeItem(CHAVE_ATRASO_PENDENTE);
+  } catch { /* sem armazenamento */ }
+  const a = Math.abs(medido);
+  if (a >= 0.2) return medido;
+  if (a < 0.1) return null;
+  if (pendente !== null && Math.abs(pendente) >= 0.1 && Math.sign(pendente) === Math.sign(medido)) return (medido + pendente) / 2;
+  try {
+    localStorage.setItem(CHAVE_ATRASO_PENDENTE, String(medido));
+  } catch { /* sem armazenamento */ }
+  return null;
+}
+
+// trilha da música atual guardada no aparelho (uma só; a de outra música é apagada)
+const CHAVE_TRILHA = 'dolloke_trilha_';
+function lerTrilha(chave: string): PitchFrame[] {
+  try {
+    const s = localStorage.getItem(chave);
+    const v = s ? JSON.parse(s) : null;
+    return Array.isArray(v) ? (v as PitchFrame[]) : [];
+  } catch {
+    return [];
+  }
+}
+function guardarTrilha(chave: string, trilha: PitchFrame[] | null) {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(CHAVE_TRILHA) && k !== chave) localStorage.removeItem(k);
+    }
+    if (trilha) localStorage.setItem(chave, JSON.stringify(trilha));
+    else localStorage.removeItem(chave);
+  } catch { /* sem espaço ou sem armazenamento: segue sem guardar */ }
+}
 
 /** Atraso do microfone deste aparelho (ms), guardado no próprio celular */
 function useLatencia(padrao: number): [number, (v: number) => void] {
@@ -86,6 +134,8 @@ type EstadoMic = 'desligado' | 'ligando' | 'ativo' | 'sem_permissao' | 'tocar_pa
 
 export default function MicrofoneCelular({ tocando, jogador, noServidor, config }: Props) {
   const scoring = config.scoringEnabled;
+  // pontos/gráfico durante a música: chave global (vale para a TV e todos os celulares, ninguém vê antes)
+  const aoVivo = scoring && config.graficoAoVivo;
   const fase = tocando.fase;
   const playerId = jogador.id;
 
@@ -95,11 +145,13 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
   const [placar, setPlacar] = useState({ score: 0, pct: 0 });
   const [acertando, setAcertando] = useState(false);
   const [status, setStatus] = useState('');
-  const [ajustes, setAjustes] = useState(false);
   const [envio, setEnvio] = useState<'nada' | 'enviando' | 'enviado' | 'falhou'>('nada');
   const [vol, setVol] = useState<{ geral?: number; voc?: number }>({});
 
-  const trilhaRef = useRef<PitchFrame[]>([]);
+  // a voz gravada fica guardada no aparelho: se a página recarregar sem querer, a pontuação continua
+  const chaveTrilha = `${CHAVE_TRILHA}${tocando.filaId}_${playerId}`;
+  const [trilhaSalva] = useState(() => lerTrilha(chaveTrilha));
+  const trilhaRef = useRef<PitchFrame[]>(trilhaSalva);
   const pendentesRef = useRef<PitchFrame[]>([]);
   const pontRef = useRef<PontuacaoAoVivo | null>(null);
   const ultimoAcertoRef = useRef(0);
@@ -242,6 +294,24 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
     return () => clearInterval(t);
   }, [fase, playerId, config.graficoAoVivo]);
 
+  // guarda a voz no aparelho a cada 3 s (e ao sair da página), para sobreviver a um recarregar
+  useEffect(() => {
+    if (fase !== 'cantando' || !scoring) return;
+    let tamanho = trilhaRef.current.length;
+    const salvar = () => {
+      if (trilhaRef.current.length === tamanho) return;
+      tamanho = trilhaRef.current.length;
+      guardarTrilha(chaveTrilha, trilhaRef.current);
+    };
+    const t = setInterval(salvar, 3000);
+    window.addEventListener('pagehide', salvar);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('pagehide', salvar);
+      salvar();
+    };
+  }, [fase, scoring, chaveTrilha]);
+
   // --- fim da música: manda a trilha inteira (o servidor calcula a nota final) ---
   const enviar = useCallback(async () => {
     if (enviouRef.current || !scoring) return;
@@ -252,6 +322,7 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
         const r = await api.enviarTrilha(playerId, trilhaRef.current);
         if (r.ok) {
           setEnvio('enviado');
+          guardarTrilha(chaveTrilha, null);
           return;
         }
         if (r.erro && /não está na partida|Sem música/.test(r.erro)) break;
@@ -259,7 +330,7 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
       await new Promise(res => setTimeout(res, 800 * (tentativa + 1)));
     }
     setEnvio('falhou');
-  }, [playerId, scoring]);
+  }, [playerId, scoring, chaveTrilha]);
 
   useEffect(() => {
     if (fase !== 'resultado') return;
@@ -271,15 +342,35 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
   const tocandoAgora = tocando.isPlaying;
   const aguardandoInicio = fase === 'cantando' && !tocandoAgora && tocando.anchor.pos < 0.5;
   const alternar = () => api.acao({ action: 'TOGGLE_PLAY' }).catch(() => {});
-  const pular = () => {
-    if (confirm('Pular esta música?')) api.acao({ action: 'FINISH', completed: false, filaId: tocando.filaId }).catch(() => {});
-  };
+  // dois toques para pular: evita pular sem querer com o celular na mão
+  const pular = useDoisToques(() => {
+    api.acao({ action: 'FINISH', completed: false, filaId: tocando.filaId }).catch(() => {});
+  });
   const enviarCfg = (patch: Partial<AppConfig>) => api.acao({ action: 'SET_CONFIG', ...patch }).catch(() => {});
   const volGeral = vol.geral ?? config.volumeGeral;
   const volVoc = vol.voc ?? config.vocVolume;
 
   const foto = noServidor?.fotoUrl ?? jogador.foto;
   const atrasoMedido = noServidor?.atraso ?? 0;
+
+  // --- atraso do microfone se ajusta sozinho, uma vez por música e só quando precisa ---
+  const ajustouRef = useRef(false);
+  const [ajusteFeito, setAjusteFeito] = useState<number | null>(null);
+  const enviou = !!noServidor?.enviou;
+  const pctFinal = noServidor?.pct ?? 0;
+  useEffect(() => {
+    if (fase !== 'resultado' || !enviou || !scoring || ajustouRef.current) return;
+    ajustouRef.current = true;
+    const t = setTimeout(() => {
+      const d = decidirAjusteAtraso(atrasoMedido, pctFinal);
+      if (d === null) return;
+      const novo = Math.max(0, Math.min(600, Math.round((latencia + d * 1000) / 10) * 10));
+      if (novo === latencia) return;
+      setLatencia(novo);
+      setAjusteFeito(novo - latencia);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [fase, enviou, scoring, atrasoMedido, pctFinal, latencia, setLatencia]);
 
   // ==========================================
   // RESULTADO
@@ -302,19 +393,11 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
                 {noServidor?.pct != null && <p className="text-base text-white/85 font-semibold mt-1">{noServidor.pct}% das notas certas</p>}
               </div>
               <p className="bg-white/15 rounded-full px-5 py-2 font-semibold">Veja o pódio na TV!</p>
-              {Math.abs(atrasoMedido) >= 0.1 && (
-                <div className="bg-zinc-950/50 rounded-[1.5rem] p-4 text-left w-full">
-                  <p className="text-sm text-white/80 leading-snug">
-                    Sua voz chegou {Math.round(Math.abs(atrasoMedido) * 1000)} ms {atrasoMedido > 0 ? 'atrasada' : 'adiantada'}. A
-                    pontuação já compensou; ajustar deixa o gráfico e o &quot;Perfeito!&quot; mais certos nas próximas.
-                  </p>
-                  <button
-                    onClick={() => setLatencia(latencia + atrasoMedido * 1000)}
-                    className="mt-3 w-full bg-white/15 hover:bg-white/25 text-white text-sm font-semibold py-3 rounded-full cursor-pointer"
-                  >
-                    Ajustar este celular ({latencia} → {Math.max(0, Math.min(600, Math.round(latencia + atrasoMedido * 1000)))} ms)
-                  </button>
-                </div>
+              {ajusteFeito !== null && (
+                <p className="text-sm text-white/70 flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-4 h-4 shrink-0" /> Microfone deste celular ajustado sozinho ({ajusteFeito > 0 ? '+' : ''}
+                  {ajusteFeito} ms)
+                </p>
               )}
             </>
           ) : (
@@ -349,56 +432,62 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
   // CANTANDO
   // ==========================================
   return (
-    <div className="min-h-screen relative overflow-hidden text-white">
+    // altura da tela inteira (dvh = sem as barras do navegador): o gráfico estica/encolhe para
+    // tudo caber sem rolar
+    <div className="min-h-dvh relative overflow-hidden text-white">
       <FundoCapa capaUrl={tocando.capaUrl} />
       <div
-        className={`absolute inset-0 z-[1] transition-opacity duration-200 pointer-events-none ${acertando ? 'opacity-100' : 'opacity-0'}`}
+        className={`absolute inset-0 z-[1] transition-opacity duration-200 pointer-events-none ${aoVivo && acertando ? 'opacity-100' : 'opacity-0'}`}
         style={{ background: 'radial-gradient(circle at 50% 35%, rgba(255,230,0,0.28) 0%, transparent 65%)' }}
       />
 
-      <div className="relative z-10 flex flex-col gap-4 p-4 pb-8 max-w-md mx-auto">
+      <div className="relative z-10 flex flex-col gap-3 p-3 min-h-dvh max-w-md mx-auto">
         {/* Música */}
         <div className="flex items-center gap-3">
-          <Capa url={tocando.capaUrl} className="w-16 h-16 rounded-2xl -rotate-[4deg] border-4 border-white shrink-0" />
+          <Capa url={tocando.capaUrl} className="w-12 h-12 rounded-xl -rotate-[4deg] border-[3px] border-white shrink-0" />
           <div className="min-w-0 flex-1">
-            <span className="text-xs font-semibold text-white/75 uppercase tracking-[0.25em]">Tocando</span>
-            <h2 className="font-display text-xl font-extrabold truncate leading-tight">{tocando.titulo}</h2>
+            <h2 className="font-display text-lg font-extrabold truncate leading-tight">{tocando.titulo}</h2>
             {tocando.artista && <p className="text-sm text-white/75 font-semibold truncate">{tocando.artista}</p>}
           </div>
         </div>
 
-        {/* Cantor + placar */}
-        <div className="flex flex-col items-center gap-3 mt-2">
-          <div className="relative">
-            <Avatar foto={foto} nome={jogador.nome} cor={noServidor?.cor} destaque={acertando} />
-            {scoring && acertando && (
-              <div className="absolute -bottom-3 left-1/2 -translate-x-1/2 bg-emerald-500 text-zinc-950 text-sm font-display font-extrabold px-3.5 py-1 rounded-full shadow-lg flex items-center gap-1 whitespace-nowrap">
-                Perfeito! <Flame className="w-4 h-4" />
+        {/* Cantor + placar numa faixa só */}
+        <div className="bg-white/15 backdrop-blur-sm p-3 rounded-[1.5rem] flex flex-col gap-2">
+          <div className="flex items-center gap-3">
+            <div className="relative shrink-0">
+              <Avatar foto={foto} nome={jogador.nome} cor={noServidor?.cor} destaque={aoVivo && acertando} pequeno />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display text-base font-extrabold truncate leading-tight">{jogador.nome}</h3>
+              {aoVivo ? (
+                <span className="font-display text-4xl font-extrabold text-emerald-500 leading-none tabular-nums drop-shadow-[0_3px_0_rgba(40,8,80,0.45)]">{pts(placar.score)}</span>
+              ) : (
+                <p className="text-sm font-semibold text-white/75 mt-0.5">{scoring ? `Pontos só no fim da música${status ? ` · ${status}` : ''}` : 'Pontuação desligada'}</p>
+              )}
+            </div>
+            {aoVivo && (
+              <div className="flex flex-col items-end gap-1 shrink-0 text-sm font-semibold text-white/80">
+                {acertando ? (
+                  <span className="bg-emerald-500 text-zinc-950 font-display font-extrabold px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                    Perfeito! <Flame className="w-3.5 h-3.5" />
+                  </span>
+                ) : (
+                  <span>{status}</span>
+                )}
+                <span>{placar.pct}% das notas</span>
               </div>
             )}
           </div>
-          <h3 className="font-display text-xl font-extrabold mt-1">{jogador.nome}</h3>
-
-          {scoring ? (
-            <div className="bg-white/15 backdrop-blur-sm px-5 py-4 rounded-[1.75rem] flex flex-col items-center gap-2 w-full">
-              <span className="text-xs font-semibold text-white/75 uppercase tracking-[0.2em]">Sua pontuação</span>
-              <span className="font-display text-5xl font-extrabold text-emerald-500 leading-none tabular-nums drop-shadow-[0_4px_0_rgba(40,8,80,0.45)]">{pts(placar.score)}</span>
-              <div className="w-full bg-zinc-950/50 h-2.5 rounded-full overflow-hidden mt-1">
-                <div className="bg-emerald-500 h-full rounded-full transition-all duration-300" style={{ width: `${placar.pct}%` }} />
-              </div>
-              <div className="flex justify-between w-full text-sm font-semibold text-white/80 px-1">
-                <span>{placar.pct}% das notas</span>
-                <span>{status}</span>
-              </div>
+          {aoVivo && (
+            <div className="w-full bg-zinc-950/50 h-2 rounded-full overflow-hidden">
+              <div className="bg-emerald-500 h-full rounded-full transition-all duration-300" style={{ width: `${placar.pct}%` }} />
             </div>
-          ) : (
-            <p className="bg-white/15 rounded-full px-4 py-1.5 text-sm font-semibold">Pontuação desligada</p>
           )}
         </div>
 
-        {/* Gráfico de afinação */}
-        {scoring && notas.length > 0 && (
-          <div className="h-36 rounded-[1.5rem] overflow-hidden bg-zinc-950/40">
+        {/* Gráfico de afinação: ocupa o espaço que sobrar */}
+        {aoVivo && notas.length > 0 ? (
+          <div className="flex-1 min-h-24 rounded-[1.5rem] overflow-hidden bg-zinc-950/40">
             <GraficoAfinacaoView
               notas={notas}
               jogadores={[{ id: playerId, cor: noServidor?.cor || '#ffe600' }]}
@@ -410,10 +499,12 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
               }}
             />
           </div>
+        ) : (
+          <div className="flex-1" />
         )}
 
-        {/* Estado do microfone */}
-        {estadoMic === 'tocar_para_ligar' ? (
+        {/* Estado do microfone (com a pontuação desligada não há o que mostrar) */}
+        {!scoring ? null : estadoMic === 'tocar_para_ligar' ? (
           <button
             onClick={() => continuarRef.current?.()}
             className="w-full py-4 rounded-full bg-emerald-500 text-zinc-950 font-display font-extrabold text-lg cursor-pointer shadow-[0_6px_0_rgba(0,0,0,0.25)]"
@@ -422,15 +513,13 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
           </button>
         ) : (
           <div
-            className={`w-full py-2.5 px-4 rounded-full flex items-center justify-center gap-2 text-sm font-semibold ${
+            className={`w-full py-2 px-4 rounded-full flex items-center justify-center gap-2 text-sm font-semibold ${
               estadoMic === 'ativo' ? 'bg-emerald-500/20 text-emerald-300' : estadoMic === 'sem_permissao' ? 'bg-red-500/25 text-red-200' : 'bg-white/10 text-white/75'
             }`}
           >
             <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${estadoMic === 'ativo' ? 'bg-emerald-500 animate-pulse' : 'bg-white/40'}`} />
             <span className="text-center">
-              {!scoring
-                ? 'Pontuação desligada'
-                : estadoMic === 'ativo'
+              {estadoMic === 'ativo'
                   ? 'Microfone ouvindo'
                   : estadoMic === 'ligando'
                     ? 'Ligando o microfone...'
@@ -442,21 +531,14 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
         )}
 
         {/* Controles */}
-        <div className="bg-zinc-950/45 backdrop-blur-sm p-4 rounded-[1.75rem] flex flex-col gap-3">
-          <div className="flex justify-between items-center px-1">
-            <span className="text-xs font-semibold text-white/70 uppercase tracking-[0.2em]">Controles</span>
-            {!tocandoAgora && !aguardandoInicio && (
-              <span className="text-xs font-semibold bg-amber-500 text-zinc-950 px-2.5 py-0.5 rounded-full animate-pulse">Pausado</span>
-            )}
-          </div>
-
+        <div className="bg-zinc-950/45 backdrop-blur-sm p-3 rounded-[1.5rem] flex flex-col gap-2">
           <LinhaTempo duracao={tocando.duracao || 0} />
 
           <div className="flex gap-2">
             <button
               onClick={alternar}
               disabled={aguardandoInicio}
-              className={`flex-1 py-3.5 rounded-full flex items-center justify-center gap-2 transition-all cursor-pointer font-semibold text-base active:scale-95 ${
+              className={`flex-1 py-3 rounded-full flex items-center justify-center gap-2 transition-all cursor-pointer font-semibold text-base active:scale-95 ${
                 aguardandoInicio ? 'bg-white/10 text-white/50 cursor-not-allowed' : !tocandoAgora ? 'bg-emerald-500 text-zinc-950' : 'bg-white/15 text-white'
               }`}
             >
@@ -468,19 +550,27 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
                 <><Pause className="w-4 h-4 fill-current" /> Pausar</>
               )}
             </button>
-            <button onClick={pular} className="flex-1 bg-red-500/85 text-white py-3.5 rounded-full flex items-center justify-center gap-2 cursor-pointer font-semibold text-base active:scale-95">
-              <SkipForward className="w-4 h-4 fill-current" /> Pular
+            <button
+              onClick={pular.tocar}
+              className={`flex-1 py-3 rounded-full flex items-center justify-center gap-2 cursor-pointer font-semibold active:scale-95 transition-colors ${
+                pular.armado ? 'bg-red-500 text-white text-sm ring-2 ring-white/70' : 'bg-red-500/60 text-white text-base'
+              }`}
+            >
+              <SkipForward className="w-4 h-4 fill-current shrink-0" /> {pular.armado ? 'Toque de novo' : 'Pular'}
             </button>
           </div>
 
-          <div className={`flex items-center gap-3 px-4 rounded-full h-12 ${config.vocalsEnabled ? 'bg-indigo-500/25' : 'bg-white/10'}`}>
+          <div className={`flex items-center gap-3 px-4 rounded-full h-11 ${config.vocalsEnabled ? 'bg-indigo-500/25' : 'bg-white/10'}`}>
             <label className="flex shrink-0 items-center gap-2 cursor-pointer select-none">
               <input type="checkbox" checked={config.vocalsEnabled} onChange={e => enviarCfg({ vocalsEnabled: e.target.checked })} className="w-4 h-4 accent-indigo-500" />
               <span className={`text-sm font-semibold ${config.vocalsEnabled ? 'text-indigo-300' : 'text-white/70'}`}>Guia</span>
             </label>
             <input
               type="range" min="0" max="1" step="0.05" disabled={!config.vocalsEnabled} value={volVoc}
-              onChange={e => setVol(v => ({ ...v, voc: parseFloat(e.currentTarget.value) }))}
+              onChange={e => {
+                const voc = parseFloat(e.currentTarget.value); // lido antes: o evento some dentro do setState
+                setVol(v => ({ ...v, voc }));
+              }}
               onPointerUp={e => {
                 enviarCfg({ vocVolume: parseFloat(e.currentTarget.value) });
                 setTimeout(() => setVol(v => ({ ...v, voc: undefined })), 800);
@@ -490,11 +580,14 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
             <span className="text-sm font-mono font-bold w-11 text-right text-white/80">{Math.round(volVoc * 100)}%</span>
           </div>
 
-          <div className="flex items-center gap-3 bg-white/10 px-4 rounded-full h-12">
+          <div className="flex items-center gap-3 bg-white/10 px-4 rounded-full h-11">
             <span className="text-sm font-semibold text-white/70">Geral</span>
             <input
               type="range" min="0" max="1" step="0.05" value={volGeral}
-              onChange={e => setVol(v => ({ ...v, geral: parseFloat(e.currentTarget.value) }))}
+              onChange={e => {
+                const geral = parseFloat(e.currentTarget.value);
+                setVol(v => ({ ...v, geral }));
+              }}
               onPointerUp={e => {
                 enviarCfg({ volumeGeral: parseFloat(e.currentTarget.value) });
                 setTimeout(() => setVol(v => ({ ...v, geral: undefined })), 800);
@@ -503,36 +596,20 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
             />
             <span className="text-sm font-mono font-bold text-white/80 w-11 text-right">{Math.round(volGeral * 100)}%</span>
           </div>
-
-          <button onClick={() => setAjustes(a => !a)} className="flex items-center justify-center gap-1.5 text-sm font-semibold text-white/70 py-1 cursor-pointer">
-            <SlidersHorizontal className="w-4 h-4" /> {ajustes ? 'Esconder ajustes' : 'Ajustes do microfone'}
-          </button>
-          {ajustes && (
-            <div className="flex flex-col gap-2 bg-white/10 rounded-[1.25rem] p-4">
-              <div className="flex items-center gap-3">
-                <span className="text-sm font-semibold text-white/70 shrink-0">Atraso</span>
-                <input type="range" min="0" max="600" step="10" value={latencia} onChange={e => setLatencia(parseFloat(e.currentTarget.value))} className="flex-1 h-1 accent-amber-500" />
-                <span className="text-sm font-mono font-bold text-white/80 w-16 text-right">{latencia} ms</span>
-              </div>
-              <p className="text-sm text-white/70 leading-snug">
-                Só deste celular. Se o &quot;Perfeito!&quot; aparece depois de você cantar a nota, aumente. A pontuação final já corrige até 0,3 s sozinha.
-              </p>
-            </div>
-          )}
         </div>
       </div>
     </div>
   );
 }
 
-function Avatar({ foto, nome, cor, destaque }: { foto: string | null; nome: string; cor?: string; destaque: boolean }) {
+function Avatar({ foto, nome, cor, destaque, pequeno = false }: { foto: string | null; nome: string; cor?: string; destaque: boolean; pequeno?: boolean }) {
   return (
-    <div className={`rounded-full p-1.5 bg-white shadow-[0_8px_0_rgba(0,0,0,0.2)] transition-transform duration-200 ${destaque ? 'scale-110' : ''}`}>
-      <div className="w-24 h-24 rounded-full overflow-hidden flex items-center justify-center" style={{ backgroundColor: cor || '#ffe600' }}>
+    <div className={`rounded-full bg-white transition-transform duration-200 ${pequeno ? 'p-1 shadow-[0_4px_0_rgba(0,0,0,0.2)]' : 'p-1.5 shadow-[0_8px_0_rgba(0,0,0,0.2)]'} ${destaque ? 'scale-110' : ''}`}>
+      <div className={`${pequeno ? 'w-14 h-14' : 'w-24 h-24'} rounded-full overflow-hidden flex items-center justify-center`} style={{ backgroundColor: cor || '#ffe600' }}>
         {foto ? (
           <img src={foto} className="w-full h-full object-cover" alt={nome} />
         ) : (
-          <User className="w-10 h-10 text-zinc-950" />
+          <User className={`${pequeno ? 'w-6 h-6' : 'w-10 h-10'} text-zinc-950`} />
         )}
       </div>
     </div>
@@ -565,7 +642,7 @@ function LinhaTempo({ duracao }: { duracao: number }) {
   };
 
   return (
-    <div className="flex items-center gap-3 px-1 h-10">
+    <div className="flex items-center gap-3 px-1 h-8">
       <span ref={texto} className="text-sm font-semibold tabular-nums text-white/85 shrink-0">0:00 / 0:00</span>
       <div className="flex-1 relative flex items-center h-5">
         <input

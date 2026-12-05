@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef, use
 import type { AppConfig, FilaItem, Jogador, LetraData, NotaAlvo, Tocando } from '@/lib/shared/types';
 import { obterMotor, type MotorAudio } from '@/lib/client/motorAudio';
 import { api } from '@/lib/client/api';
+import { aplicarAjuste, decidirAjusteAtraso } from '@/lib/client/atraso';
 import { canal } from '@/lib/client/live';
 import { agoraServidor } from '@/lib/client/relogio';
 import type { GraficoAfinacao } from '@/lib/client/grafico';
@@ -231,17 +232,40 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   });
 
   // --- fim da música (só o anfitrião sabe quando o som acabou) ---
+  const micsPcRef = useRef<string[]>([]); // cantores que usaram microfone do PC nesta música
   const terminar = useCallback(() => {
     if (fimRef.current || !anfitriaoRef.current) return;
     fimRef.current = true;
     publicar();
     api.acao({ action: 'END_SONG', filaId: tocando.filaId }).catch(() => {});
     if (scoring) {
-      for (const [id, frames] of mics.trilhas()) if (frames.length) api.enviarTrilha(id, frames).catch(() => {});
+      micsPcRef.current = [];
+      for (const [id, frames] of mics.trilhas()) {
+        if (!frames.length) continue;
+        micsPcRef.current.push(id);
+        api.enviarTrilha(id, frames).catch(() => {});
+      }
     }
     prazoRef.current = Date.now() + 8000;
     setEtapa('calculando');
   }, [publicar, scoring, mics, tocando.filaId]);
+
+  // --- atraso dos microfones do PC se ajusta sozinho (mesma regra do celular), uma vez por música ---
+  const ajustouPcRef = useRef(false);
+  useEffect(() => {
+    if (etapa !== 'podio' || ajustouPcRef.current || !micsPcRef.current.length) return;
+    ajustouPcRef.current = true;
+    // o cantor do PC que mais acertou é a medida mais confiável
+    const medidos = jogadoresRef.current
+      .filter(j => micsPcRef.current.includes(j.id) && j.enviou && typeof j.atraso === 'number')
+      .sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0));
+    const m = medidos[0];
+    if (!m) return;
+    const d = decidirAjusteAtraso(m.atraso ?? 0, m.pct ?? 0, 'dolloke_atraso_pendente_pc');
+    if (d === null) return;
+    const novo = aplicarAjuste(cfg.latencyPC, d);
+    if (novo !== cfg.latencyPC) api.acao({ action: 'SET_CONFIG', latencyPC: novo }).catch(() => {});
+  }, [etapa, cfg.latencyPC]);
 
   useEffect(() => {
     const m = obterMotor();
@@ -491,7 +515,7 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
         {/* topo: música + a seguir */}
         <div className="flex items-start justify-between gap-6 shrink-0">
           <div ref={cabecalhoRef} className="relative z-20 min-w-0 origin-center transition-transform duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)] will-change-transform">
-            <CabecalhoMusica titulo={tocando.titulo} artista={tocando.artista} capaUrl={tocando.capaUrl} vinil girando={tocandoAgora} />
+            <CabecalhoMusica titulo={tocando.titulo} artista={tocando.artista} capaUrl={tocando.capaUrl} vinil girando={tocandoAgora} surpresa={tocando.surpresa} />
           </div>
           <FilaCard fila={fila} className="hidden md:block shrink-0" />
         </div>
@@ -503,7 +527,7 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
           </div>
           <div className="flex-1 min-w-0 h-full flex items-center justify-center">
             {!mostrarGrafico && (
-              <LetraAoVivo letra={letra} getPos={getPos} tocando={tocandoAgora} isTV={isTV} duracao={duracao} carregando={letraCarregando} onIntro={setIntroAtiva} />
+              <LetraAoVivo letra={letra} getPos={getPos} tocando={tocandoAgora} isTV={isTV} duracao={duracao} carregando={letraCarregando} onIntro={setIntroAtiva} esconderPrevia={tocando.surpresa === 'oculta'} />
             )}
             {mostrarGrafico && (
               <div className="w-full h-[min(26vh,260px)]">

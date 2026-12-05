@@ -7,13 +7,18 @@ import {
   salvarInfo,
   salvarLeaderboard,
 } from '@/lib/server/library';
-import { songDir, songIdValido, textoCurto } from '@/lib/server/safe';
+import { aparelhoValido, songDir, songIdValido, textoCurto } from '@/lib/server/safe';
+import { ocultasNaBiblioteca } from '@/lib/server/store';
 import type { LeaderboardEntry } from '@/lib/shared/types';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
-  return NextResponse.json(listarBiblioteca());
+export async function GET(req: Request) {
+  // música baixada para a surpresa de outro aparelho não aparece até ser revelada
+  const d = new URL(req.url).searchParams.get('d');
+  const ocultas = ocultasNaBiblioteca(aparelhoValido(d) ? d : null);
+  const lista = listarBiblioteca();
+  return NextResponse.json(ocultas.size ? lista.filter(m => !ocultas.has(m.id)) : lista);
 }
 
 export async function POST(request: Request) {

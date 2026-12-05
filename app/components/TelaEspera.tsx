@@ -1,6 +1,6 @@
 "use client";
 import React, { useCallback, useEffect, useState } from 'react';
-import { Crown, Smartphone, User } from 'lucide-react';
+import { Crown, Maximize, Smartphone, User } from 'lucide-react';
 import type { FilaItem, HistoricoItem } from '../types';
 import { api } from '@/lib/client/api';
 import { canal } from '@/lib/client/live';
@@ -60,6 +60,26 @@ export function RankingNoite({ historico, grande = false, max = 5 }: { historico
   );
 }
 
+/** Tela cheia sem teclado (controle da TV): some quando já está em tela cheia ou o navegador não deixa */
+function BotaoTelaCheia() {
+  const [cheia, setCheia] = useState(true); // escondido até saber (evita piscar no primeiro quadro)
+  useEffect(() => {
+    const ver = () => setCheia(!!document.fullscreenElement || !document.fullscreenEnabled);
+    ver();
+    document.addEventListener('fullscreenchange', ver);
+    return () => document.removeEventListener('fullscreenchange', ver);
+  }, []);
+  if (cheia) return null;
+  return (
+    <button
+      onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})}
+      className="bg-white/15 hover:bg-white/25 text-white font-semibold rounded-full px-[calc(var(--u)*1.6)] py-[1.2vh] text-[clamp(0.9rem,calc(var(--u)*1.2),1.4rem)] cursor-pointer flex items-center gap-2"
+    >
+      <Maximize className="w-[1.1em] h-[1.1em]" /> Tela cheia
+    </button>
+  );
+}
+
 export default function TelaEspera({ fila, onCantar, onAbrirBusca }: { fila: FilaItem[]; onCantar: () => void; onAbrirBusca: () => void }) {
   const historico = useHistorico();
   const [enderecos, setEnderecos] = useState<string[]>([]);
@@ -109,6 +129,7 @@ export default function TelaEspera({ fila, onCantar, onAbrirBusca }: { fila: Fil
               <button onClick={onAbrirBusca} className="bg-white/15 hover:bg-white/25 text-white font-semibold rounded-full px-[calc(var(--u)*1.6)] py-[1.2vh] text-[clamp(0.9rem,calc(var(--u)*1.2),1.4rem)] cursor-pointer">
                 Buscar músicas
               </button>
+              <BotaoTelaCheia />
             </div>
           </div>
           <FilaCard fila={fila} />

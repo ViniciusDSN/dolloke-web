@@ -216,6 +216,16 @@ export default function Home() {
           );
         }
       }}
+      onProcessSurpresa={() => {
+        if (search.selectedLrc) {
+          search.dispararProcessamento(
+            search.selectedLrc.syncedLyrics || search.selectedLrc.plainLyrics || '',
+            search.selectedLrc.trackName,
+            search.selectedLrc.artistName,
+            true,
+          );
+        }
+      }}
     />
   );
 

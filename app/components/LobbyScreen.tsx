@@ -48,7 +48,7 @@ export default function LobbyScreen({
 
       <div className="relative z-10 h-full w-full flex flex-col px-[4vw] pt-[3vh] pb-[4vh] overflow-y-auto custom-scrollbar">
         <div className="flex items-start justify-between gap-6 shrink-0">
-          <CabecalhoMusica titulo={tocando.titulo} artista={tocando.artista} capaUrl={tocando.capaUrl} rotulo="Vem aí" />
+          <CabecalhoMusica titulo={tocando.titulo} artista={tocando.artista} capaUrl={tocando.capaUrl} rotulo="Vem aí" surpresa={tocando.surpresa} />
           <FilaCard fila={outras} className="hidden md:block shrink-0" />
         </div>
 

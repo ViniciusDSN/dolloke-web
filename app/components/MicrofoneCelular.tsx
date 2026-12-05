@@ -9,9 +9,10 @@ import { LIVE_SEND_INTERVAL_MS } from '@/lib/shared/constants';
 import { formatTime } from '@/lib/shared/lyrics';
 import type { GraficoAfinacao } from '@/lib/client/grafico';
 import GraficoAfinacaoView from './GraficoAfinacao';
-import { Capa, FundoCapa } from './Palco';
+import { Capa, FundoCapa, SeloSurpresa } from './Palco';
 import { AlertCircle, Flame, Loader2, Pause, Play, SkipForward, SlidersHorizontal, User } from 'lucide-react';
 import { useDoisToques } from '../hooks/useDoisToques';
+import { aplicarAjuste, decidirAjusteAtraso } from '@/lib/client/atraso';
 
 // ==========================================
 // CELULAR DO CANTOR
@@ -30,30 +31,7 @@ interface Props {
 const CHAVE_LATENCIA = 'dolloke_latencia_celular';
 const pts = (n: number) => Math.round(n).toLocaleString('pt-BR');
 
-/**
- * Quanto corrigir o atraso do microfone (s), ou null para não mexer.
- * A pontuação final já compensa até 0,3 s; isso só deixa o "Perfeito!" e o gráfico na hora certa.
- * Para não ficar mexendo à toa: só confia com 25%+ das notas; 0,2 s+ corrige na hora;
- * entre 0,1 e 0,2 s espera a música seguinte confirmar o mesmo lado (e usa a média das duas).
- */
 const CHAVE_ATRASO_PENDENTE = 'dolloke_atraso_pendente';
-function decidirAjusteAtraso(medido: number, pct: number): number | null {
-  if (pct < 25) return null;
-  let pendente: number | null = null;
-  try {
-    const s = localStorage.getItem(CHAVE_ATRASO_PENDENTE);
-    pendente = s !== null && Number.isFinite(Number(s)) ? Number(s) : null;
-    localStorage.removeItem(CHAVE_ATRASO_PENDENTE);
-  } catch { /* sem armazenamento */ }
-  const a = Math.abs(medido);
-  if (a >= 0.2) return medido;
-  if (a < 0.1) return null;
-  if (pendente !== null && Math.abs(pendente) >= 0.1 && Math.sign(pendente) === Math.sign(medido)) return (medido + pendente) / 2;
-  try {
-    localStorage.setItem(CHAVE_ATRASO_PENDENTE, String(medido));
-  } catch { /* sem armazenamento */ }
-  return null;
-}
 
 // trilha da música atual guardada no aparelho (uma só; a de outra música é apagada)
 const CHAVE_TRILHA = 'dolloke_trilha_';
@@ -362,9 +340,9 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
     if (fase !== 'resultado' || !enviou || !scoring || ajustouRef.current) return;
     ajustouRef.current = true;
     const t = setTimeout(() => {
-      const d = decidirAjusteAtraso(atrasoMedido, pctFinal);
+      const d = decidirAjusteAtraso(atrasoMedido, pctFinal, CHAVE_ATRASO_PENDENTE);
       if (d === null) return;
-      const novo = Math.max(0, Math.min(600, Math.round((latencia + d * 1000) / 10) * 10));
+      const novo = aplicarAjuste(latencia, d);
       if (novo === latencia) return;
       setLatencia(novo);
       setAjusteFeito(novo - latencia);
@@ -444,8 +422,9 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
       <div className="relative z-10 flex flex-col gap-3 p-3 min-h-dvh max-w-md mx-auto">
         {/* Música */}
         <div className="flex items-center gap-3">
-          <Capa url={tocando.capaUrl} className="w-12 h-12 rounded-xl -rotate-[4deg] border-[3px] border-white shrink-0" />
+          <Capa url={tocando.capaUrl} surpresa={tocando.surpresa === 'oculta'} className="w-12 h-12 rounded-xl -rotate-[4deg] border-[3px] border-white shrink-0" />
           <div className="min-w-0 flex-1">
+            {tocando.surpresa === 'minha' && <SeloSurpresa />}
             <h2 className="font-display text-lg font-extrabold truncate leading-tight">{tocando.titulo}</h2>
             {tocando.artista && <p className="text-sm text-white/75 font-semibold truncate">{tocando.artista}</p>}
           </div>

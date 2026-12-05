@@ -3,8 +3,8 @@ import path from 'node:path';
 import { PATHS } from './paths';
 import { songDir, songIdValido } from './safe';
 import { hub } from './events';
-import type { BibliotecaItem, LeaderboardEntry, LetraTipo } from '../shared/types';
-import { ehLrcSincronizado } from '../shared/lyrics';
+import type { BibliotecaItem, LeaderboardEntry, LetraData, LetraLinha, LetraTipo } from '../shared/types';
+import { ehLrcSincronizado, parseLrc } from '../shared/lyrics';
 
 // ==========================================
 // BIBLIOTECA (pastas em biblioteca/<id>)
@@ -246,4 +246,55 @@ export function moverParaLixeira(id: string): void {
   const destino = path.join(PATHS.LIXEIRA, `${id}__${new Date().toISOString().replace(/[:.]/g, '-')}`);
   fs.renameSync(dir, destino);
   invalidarBiblioteca();
+}
+
+// ------------------------------------------
+// Letra para exibir (palavra por palavra > LRC > texto)
+// ------------------------------------------
+
+function lerTexto(file: string): string | null {
+  try {
+    return fs.readFileSync(file, 'utf-8');
+  } catch {
+    return null;
+  }
+}
+
+export function montarLetra(id: string, dir: string): LetraData {
+  const info = lerInfo(id);
+  const offset = typeof info.lyricsOffset === 'number' ? info.lyricsOffset : 0;
+  const verificacao = info.letra?.verificacao;
+
+  const json = lerTexto(path.join(dir, 'letra.json'));
+  if (json) {
+    try {
+      const d = JSON.parse(json) as { linhas?: LetraLinha[]; fonte?: LetraData['fonte']; verificacao?: LetraData['verificacao'] };
+      if (Array.isArray(d.linhas) && d.linhas.length) {
+        return {
+          linhas: d.linhas,
+          fonte: d.fonte ?? info.letra?.fonte ?? 'desconhecida',
+          porPalavra: d.linhas.some(l => Array.isArray(l.words) && l.words.length > 0),
+          offset,
+          verificacao: d.verificacao ?? verificacao,
+        };
+      }
+    } catch { /* cai para o LRC */ }
+  }
+
+  for (const nome of ['letra.lrc', 'letra.txt']) {
+    const txt = lerTexto(path.join(dir, nome));
+    if (!txt || !txt.trim()) continue;
+    if (ehLrcSincronizado(txt)) {
+      const linhas = parseLrc(txt);
+      return {
+        linhas,
+        fonte: info.letra?.fonte ?? 'lrclib',
+        porPalavra: linhas.some(l => l.words?.length),
+        offset,
+        verificacao,
+      };
+    }
+    return { linhas: [], textoPlano: txt.trim(), fonte: info.letra?.fonte ?? 'lrclib', porPalavra: false, offset, verificacao };
+  }
+  return { linhas: [], fonte: 'desconhecida', porPalavra: false, offset };
 }

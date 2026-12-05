@@ -57,7 +57,7 @@ export function useSearch(onDownloadStarted?: () => void) {
 
   /** Manda o vídeo escolhido (com a letra) para a fila de processamento */
   const dispararProcessamento = useCallback(
-    async (letra: string, titulo: string, artista?: string) => {
+    async (letra: string, titulo: string, artista?: string, surpresa = false) => {
       if (!selectedYt) return;
       let r: { ok: boolean; erro?: string };
       try {
@@ -68,6 +68,7 @@ export function useSearch(onDownloadStarted?: () => void) {
           lrc: letra || undefined,
           capaUrl: selectedYt.thumbnail || null,
           duracao: selectedYt.seconds || undefined,
+          surpresa,
         });
       } catch {
         r = { ok: false, erro: 'Sem conexão com o servidor' };
@@ -77,6 +78,7 @@ export function useSearch(onDownloadStarted?: () => void) {
         return;
       }
       resetState();
+      if (surpresa) avisar('Música surpresa na fila! Só você sabe qual é.');
       onDownloadStarted?.();
     },
     [selectedYt, onDownloadStarted, resetState],

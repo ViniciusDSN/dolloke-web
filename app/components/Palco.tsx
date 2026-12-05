@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { Loader2, Music2, User } from 'lucide-react';
 import { useLive } from '@/lib/client/live';
-import type { FilaItem, Jogador } from '../types';
+import type { FilaItem, Jogador, SurpresaVista } from '../types';
 import { CORES_JOGADORES } from '@/lib/shared/constants';
 
 // ==========================================
@@ -87,7 +87,19 @@ export function FundoCapa({ capaUrl }: { capaUrl: string | null }) {
   );
 }
 
-export function Capa({ url, className = '' }: { url: string | null; className?: string }) {
+/** Capa da música surpresa escondida: um "?" grande */
+function CapaSurpresa({ className = '' }: { className?: string }) {
+  return (
+    <div className={`bg-gradient-to-br from-fuchsia-500 to-indigo-700 flex items-center justify-center text-white ${className}`}>
+      <svg viewBox="0 0 10 10" className="w-3/5 h-3/5" aria-label="Música surpresa">
+        <text x="5" y="8.4" textAnchor="middle" fontSize="9.5" fontWeight="800" fill="currentColor" fontFamily="var(--font-bricolage), sans-serif">?</text>
+      </svg>
+    </div>
+  );
+}
+
+export function Capa({ url, className = '', surpresa = false }: { url: string | null; className?: string; surpresa?: boolean }) {
+  if (!url && surpresa) return <CapaSurpresa className={className} />;
   return url ? (
     <img src={url} alt="" className={`object-cover bg-zinc-900 ${className}`} />
   ) : (
@@ -98,11 +110,12 @@ export function Capa({ url, className = '' }: { url: string | null; className?: 
 }
 
 /** Capa como disco de vinil, girando enquanto a música toca */
-export function Vinil({ url, girando, className = '' }: { url: string | null; girando: boolean; className?: string }) {
+export function Vinil({ url, girando, className = '', surpresa = false }: { url: string | null; girando: boolean; className?: string; surpresa?: boolean }) {
   return (
     <div className={`vinil ${girando ? '' : 'vinil-parado'} ${className}`}>
-      <div className="vinil-rotulo">
-        <Capa url={url} className="w-full h-full rounded-full" />
+      {/* surpresa: sem o furo do meio, que tampava o "?" */}
+      <div className={`vinil-rotulo ${surpresa && !url ? "vinil-sem-furo" : ""}`}>
+        <Capa url={url} surpresa={surpresa} className="w-full h-full rounded-full" />
       </div>
       <div className="vinil-brilho" />
     </div>
@@ -117,6 +130,7 @@ export function CabecalhoMusica({
   rotulo,
   vinil = false,
   girando = false,
+  surpresa,
 }: {
   titulo: string;
   artista?: string;
@@ -124,19 +138,25 @@ export function CabecalhoMusica({
   rotulo?: string;
   vinil?: boolean;
   girando?: boolean;
+  surpresa?: SurpresaVista;
 }) {
+  const oculta = surpresa === 'oculta';
   return (
-    <div className="flex items-center gap-[2vw] min-w-0">
+    // key: quando a surpresa é revelada, capa e título entram de novo com animação
+    <div key={oculta ? 'oculta' : titulo} className={`flex items-center gap-[2vw] min-w-0 ${surpresa === 'revelada' ? 'fade-scale' : ''}`}>
       {vinil ? (
-        <Vinil url={capaUrl} girando={girando} className="shrink-0 w-[clamp(96px,12vw,240px)]" />
+        <Vinil url={capaUrl} surpresa={oculta} girando={girando} className="shrink-0 w-[clamp(96px,12vw,240px)]" />
       ) : (
         <Capa
           url={capaUrl}
+          surpresa={oculta}
           className="shrink-0 w-[clamp(96px,12vw,240px)] aspect-square rounded-[clamp(16px,1.4vw,28px)] -rotate-[4deg] border-[clamp(4px,0.35vw,7px)] border-white shadow-[0_14px_0_rgba(0,0,0,0.22)]"
         />
       )}
       <div className="min-w-0">
         {rotulo && <p className="text-[clamp(0.7rem,0.9vw,1rem)] font-semibold uppercase tracking-[0.25em] text-white/70 mb-1">{rotulo}</p>}
+        {surpresa === 'revelada' && <p className="text-[clamp(0.7rem,0.9vw,1rem)] font-semibold uppercase tracking-[0.25em] text-fuchsia-300 mb-1">Era a música surpresa!</p>}
+        {surpresa === 'minha' && <SeloSurpresa />}
         <h1 className="font-display font-extrabold text-white text-[clamp(1.5rem,2.9vw,3.4rem)] leading-[1.05] line-clamp-2 drop-shadow-[0_3px_0_rgba(40,8,80,0.45)]">
           {titulo}
         </h1>
@@ -150,6 +170,15 @@ export function CabecalhoMusica({
   );
 }
 
+/** Para quem pediu a surpresa: lembra que só ele está vendo o nome */
+export function SeloSurpresa({ className = '' }: { className?: string }) {
+  return (
+    <span className={`inline-block mb-1 bg-fuchsia-500/25 text-fuchsia-200 font-semibold rounded-full px-2.5 py-0.5 text-[clamp(0.65rem,0.85vw,0.95rem)] ${className}`}>
+      Surpresa · só você vê
+    </span>
+  );
+}
+
 /** Cartão grande "Próxima música" que entra deslizando no fim da música */
 export function ProximaMusica({ fila, atraso = 2.5 }: { fila: FilaItem[]; atraso?: number }) {
   const prox = fila.find(i => i.status === 'pronto');
@@ -159,7 +188,7 @@ export function ProximaMusica({ fila, atraso = 2.5 }: { fila: FilaItem[]; atraso
       className="absolute right-[3vw] bottom-[4vh] z-20 flex items-center gap-[1.2vw] bg-zinc-950/70 backdrop-blur-sm rounded-[clamp(20px,1.8vw,36px)] p-[clamp(10px,1vw,20px)] pr-[clamp(20px,2.2vw,44px)] max-w-[44vw] shadow-2xl"
       style={{ animation: `entraDireita 0.8s cubic-bezier(0.22,1,0.36,1) ${atraso}s backwards` }}
     >
-      <Vinil url={prox.capaUrl} girando className="shrink-0 w-[clamp(64px,6.5vw,130px)]" />
+      <Vinil url={prox.capaUrl} surpresa={prox.surpresa === 'oculta'} girando className="shrink-0 w-[clamp(64px,6.5vw,130px)]" />
       <div className="min-w-0">
         <p className="font-semibold uppercase tracking-[0.3em] text-emerald-500 text-[clamp(0.7rem,0.9vw,1.05rem)]">Próxima música</p>
         <p className="font-display font-extrabold text-white truncate text-[clamp(1.2rem,2.2vw,2.8rem)] leading-tight">{prox.titulo}</p>
@@ -188,7 +217,7 @@ export function FilaCard({ fila, max = 3, className = '' }: { fila: FilaItem[]; 
         <div className="flex flex-col gap-[clamp(8px,0.6vw,12px)]">
           {prontos.map(item => (
             <div key={item.id} className="flex items-center gap-3 min-w-0">
-              <Capa url={item.capaUrl} className="shrink-0 w-[clamp(36px,2.7vw,54px)] aspect-square rounded-[clamp(8px,0.7vw,14px)]" />
+              <Capa url={item.capaUrl} surpresa={item.surpresa === 'oculta'} className="shrink-0 w-[clamp(36px,2.7vw,54px)] aspect-square rounded-[clamp(8px,0.7vw,14px)]" />
               <div className="min-w-0">
                 <p className="font-semibold text-white truncate text-[clamp(0.85rem,1vw,1.25rem)] leading-tight">{item.titulo}</p>
                 {situacao(item) ? (

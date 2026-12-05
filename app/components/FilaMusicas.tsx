@@ -1,6 +1,6 @@
 "use client";
 import React from 'react';
-import { ArrowDown, ArrowUp, Music, RotateCcw, Shuffle } from 'lucide-react';
+import { ArrowDown, ArrowUp, Gift, Music, RotateCcw, Shuffle } from 'lucide-react';
 import type { FilaItem, JobInfo } from '../types';
 import { api } from '@/lib/client/api';
 import type { FilaActions } from '../hooks/useFilaActions';
@@ -62,7 +62,9 @@ export default function FilaMusicas({ fila, jobs, filaActions }: FilaMusicasProp
             >
               <div className="flex gap-3 md:gap-4 items-center">
                 <span className="text-zinc-600 font-bold text-lg md:text-xl w-5 md:w-6 text-center">{index + 1}</span>
-                {item.capaUrl ? (
+                {item.surpresa === 'oculta' ? (
+                  <div className="w-12 h-12 md:w-14 md:h-14 rounded-lg md:rounded-xl bg-gradient-to-br from-fuchsia-500 to-indigo-700 flex items-center justify-center text-white font-display font-extrabold text-2xl">?</div>
+                ) : item.capaUrl ? (
                   <img src={item.capaUrl} className="w-12 h-12 md:w-14 md:h-14 object-cover rounded-lg md:rounded-xl shadow-sm" alt="" />
                 ) : (
                   <div className="w-12 h-12 md:w-14 md:h-14 rounded-lg md:rounded-xl bg-zinc-800 flex items-center justify-center text-zinc-500"><Music className="w-5 h-5" /></div>
@@ -70,6 +72,11 @@ export default function FilaMusicas({ fila, jobs, filaActions }: FilaMusicasProp
                 <div className="flex-1 min-w-0">
                   <p className="font-bold text-sm truncate text-zinc-200">{item.titulo}</p>
                   {item.artista && <p className="text-xs text-zinc-500 font-bold truncate">{item.artista}</p>}
+                  {item.surpresa === 'minha' && (
+                    <p className="text-[11px] text-fuchsia-300 font-bold flex items-center gap-1 mt-0.5">
+                      <Gift className="w-3 h-3" /> Surpresa · só você vê
+                    </p>
+                  )}
                   <div className="flex items-center gap-2 mt-1.5">
                     {isError ? (
                       <div className="w-2 h-2 rounded-full bg-red-500" />

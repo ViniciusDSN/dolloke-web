@@ -143,4 +143,5 @@ def gerar_notas(y, log=print):
             continue
         notas.append({'s': round(a * QUADRO, 2), 'e': round(b * QUADRO, 2), 'm': int(m)})
     log(f'Notas: {len(notas)} ({metodo}; quadros com voz: {int(ok.sum())}/{n})')
-    return {'versao': 2, 'notas': notas}
+    # "metodo": o servidor refaz sozinho as notas de músicas antigas (pyin) quando entram na fila
+    return {'versao': 2, 'metodo': metodo, 'notas': notas}

@@ -15,6 +15,11 @@ import type {
   YtResult,
 } from '../shared/types';
 
+import { idAparelho } from './aparelho';
+
+/** ?d=<aparelho>: o servidor esconde as músicas surpresa dos outros */
+const comAparelho = (url: string) => `${url}${url.includes('?') ? '&' : '?'}d=${idAparelho()}`;
+
 const JSON_HEADERS = { 'Content-Type': 'application/json' } as const;
 
 async function post<T = { ok: boolean; erro?: string }>(url: string, body: unknown): Promise<T> {
@@ -26,10 +31,10 @@ export type Etapa = 'separar' | 'notas' | 'letra' | 'volume';
 
 export const api = {
   acao: (body: Record<string, unknown>) => post('/api/fila', body),
-  estado: async (): Promise<LiveState> => (await fetch('/api/fila')).json(),
+  estado: async (): Promise<LiveState> => (await fetch(comAparelho('/api/fila'))).json(),
 
   biblioteca: {
-    listar: async (): Promise<BibliotecaItem[]> => (await fetch('/api/biblioteca')).json(),
+    listar: async (): Promise<BibliotecaItem[]> => (await fetch(comAparelho('/api/biblioteca'))).json(),
     editar: (id: string, titulo: string, artista?: string) =>
       post<{ success?: boolean; error?: string }>('/api/biblioteca', { action: 'EDIT', id, titulo, artista }),
     apagar: (id: string) => post<{ success?: boolean; error?: string }>('/api/biblioteca', { action: 'DELETE', id }),
@@ -40,14 +45,14 @@ export const api = {
   buscar: async (q: string): Promise<{ videos: YtResult[]; lyrics: LrcResult[] }> =>
     (await fetch(`/api/search?q=${encodeURIComponent(q)}`)).json(),
 
-  processar: (d: { ytUrl: string; titulo: string; artista?: string; lrc?: string; capaUrl?: string | null; duracao?: number }) =>
-    post<{ ok: boolean; erro?: string; songId?: string; existente?: boolean }>('/api/processar', d),
+  processar: (d: { ytUrl: string; titulo: string; artista?: string; lrc?: string; capaUrl?: string | null; duracao?: number; surpresa?: boolean }) =>
+    post<{ ok: boolean; erro?: string; songId?: string; existente?: boolean }>('/api/processar', d.surpresa ? { ...d, aparelho: idAparelho() } : d),
 
   reprocessar: (d: { songId?: string; todas?: boolean; etapas: Etapa[] }) =>
     post<{ ok: boolean; erro?: string; total?: number }>('/api/reprocessar', d),
 
   jobs: {
-    listar: async (): Promise<JobInfo[]> => (await fetch('/api/jobs')).json(),
+    listar: async (): Promise<JobInfo[]> => (await fetch(comAparelho('/api/jobs'))).json(),
     cancelar: (id: string) => post('/api/jobs', { action: 'CANCELAR', id }),
     repetir: (id: string) => post('/api/jobs', { action: 'REPETIR', id }),
   },

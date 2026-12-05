@@ -31,6 +31,9 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   themeColor: "#120a24",
+  // a página já é escura: impede o "modo escuro forçado" de navegadores de TV
+  // (escurecia o amarelo, apagava a letra e invertia fotos escuras)
+  colorScheme: "dark",
 };
 
 export default function RootLayout({

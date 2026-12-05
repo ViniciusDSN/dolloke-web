@@ -3,12 +3,13 @@ import path from 'node:path';
 import { db, kvGet, kvSet } from './db';
 import { hub } from './events';
 import { PATHS } from './paths';
-import { playerIdValido, songDir, songIdValido, textoCurto, numeroEntre, urlYoutube } from './safe';
+import { aparelhoValido, playerIdValido, registrarAlias, songDir, songIdValido, textoCurto, numeroEntre, urlYoutube } from './safe';
 import {
   capaUrl,
   lerInfo,
   lerLeaderboard,
   listarBiblioteca,
+  montarLetra,
   obterMusica,
   registrarRecordes,
   salvarInfo,
@@ -21,10 +22,12 @@ import type {
   AppConfig,
   FilaItem,
   HistoricoItem,
+  JobInfo,
   Jogador,
   LiveState,
   NotaAlvo,
   PitchFrame,
+  SurpresaInterna,
   Tocando,
 } from '../shared/types';
 
@@ -42,6 +45,8 @@ interface Interno {
   notasCache: Map<string, NotaAlvo[]>;
   /** telas de TV/PC com o canal ao vivo aberto agora */
   telas?: { tv: number; pc: number };
+  /** revela a música surpresa na hora certa */
+  timerRevelar?: ReturnType<typeof setTimeout> | null;
 }
 
 /** Guarda a trilha de voz enviada (diagnóstico da pontuação); mantém só as 30 mais novas */
@@ -108,6 +113,8 @@ function carregar(): void {
   } else {
     migrarEstadoAntigo();
   }
+  for (const i of S.state.fila) if (i.sp) registrarAlias(i.sp.alias, i.songId);
+  if (S.state.tocando?.sp) registrarAlias(S.state.tocando.sp.alias, S.state.tocando.songId);
   S.carregado = true;
 }
 
@@ -399,6 +406,10 @@ export function aplicarAcao(body: Body): { ok: boolean; erro?: string; dados?: u
       if (!songIdValido(body.songId)) return { ok: false, erro: 'Música inválida' };
       const item = itemDaBiblioteca(body.songId);
       if (!item) return { ok: false, erro: 'Música não está pronta' };
+      if (body.surpresa === true) {
+        if (!aparelhoValido(body.aparelho)) return { ok: false, erro: 'Aparelho não identificado' };
+        marcarSurpresa(item, body.aparelho, false);
+      }
       st.fila.push(item);
       break;
     }
@@ -457,7 +468,10 @@ export function aplicarAcao(body: Body): { ok: boolean; erro?: string; dados?: u
       if (idx === -1) return { ok: false, erro: 'Nenhuma música pronta na fila' };
       const t = montarTocando(st.fila[idx]);
       if (!t) return { ok: false, erro: 'Arquivos da música não encontrados' };
+      const sp = st.fila[idx].sp;
+      if (sp) t.sp = { ...sp, revelada: false, revelarEm: momentoRevelar(t.songId) };
       st.tocando = t;
+      agendarRevelacao(); // limpa o cronômetro de uma surpresa anterior
       st.jogadores = [];
       st.config.micEnabled = false;
       if (body.host === 'pc' || body.host === 'tv') st.config.hostType = body.host;
@@ -522,6 +536,7 @@ export function aplicarAcao(body: Body): { ok: boolean; erro?: string; dados?: u
       if (st.tocando && st.tocando.fase === 'cantando' && (!body.filaId || body.filaId === st.tocando.filaId)) {
         st.tocando.fase = 'resultado';
         st.tocando.isPlaying = false;
+        if (st.tocando.sp) st.tocando.sp.revelada = true;
         st.tocando.anchor = { pos: st.tocando.anchor.pos, at: Date.now(), playing: false };
       }
       break;
@@ -544,6 +559,7 @@ export function aplicarAcao(body: Body): { ok: boolean; erro?: string; dados?: u
       const playing = body.playing === true;
       st.tocando.anchor = { pos, at, playing };
       hub.emit('anchor', st.tocando.anchor);
+      agendarRevelacao();
       let avisar = false;
       if (st.tocando.isPlaying !== playing) {
         st.tocando.isPlaying = playing; // mudou play/pause: avisa todo mundo
@@ -607,7 +623,8 @@ export function aplicarAcao(body: Body): { ok: boolean; erro?: string; dados?: u
     case 'CANCEL':
       if (st.tocando) {
         const t = st.tocando;
-        st.fila.unshift({ id: t.filaId, songId: t.songId, titulo: t.titulo, artista: t.artista, capaUrl: t.capaUrl, status: 'pronto' });
+        const sp = t.sp && !t.sp.revelada ? { dono: t.sp.dono, alias: t.sp.alias, nova: t.sp.nova } : undefined;
+        st.fila.unshift({ id: t.filaId, songId: t.songId, titulo: t.titulo, artista: t.artista, capaUrl: t.capaUrl, status: 'pronto', ...(sp ? { sp } : {}) });
         st.tocando = null;
         st.jogadores = [];
       }
@@ -649,6 +666,7 @@ export function finalizarItemFila(filaId: string | null, songId: string | null, 
     const m = obterMusica(songId);
     item.status = m?.pronto ? 'pronto' : 'erro';
     item.songId = songId;
+    if (item.sp) registrarAlias(item.sp.alias, songId);
     if (m) {
       item.titulo = m.titulo;
       item.capaUrl = m.capaUrl;
@@ -661,4 +679,114 @@ export function finalizarItemFila(filaId: string | null, songId: string | null, 
 
 export function totalBiblioteca(): number {
   return listarBiblioteca().length;
+}
+
+// ------------------------------------------
+// Música surpresa
+// Só o aparelho que pediu vê nome e capa; os outros recebem "Música surpresa" e um id falso.
+// Revela para todos uns segundos depois de começar (ou logo antes da primeira linha).
+// ------------------------------------------
+
+const REVELAR_EM = 8; // s de música antes de revelar
+
+/** Marca um item novo da fila como surpresa de um aparelho */
+export function marcarSurpresa(item: FilaItem, aparelho: string, nova: boolean): void {
+  const alias = 'surpresa-' + novoId();
+  item.sp = { dono: aparelho, alias, nova };
+  registrarAlias(alias, item.songId);
+}
+
+/** 8 s de música, ou 1 s antes da primeira linha da letra se ela vier antes */
+function momentoRevelar(songId: string): number {
+  try {
+    const l = montarLetra(songId, songDir(songId) ?? '');
+    const primeira = l.linhas[0];
+    if (primeira) return Math.max(0, Math.min(REVELAR_EM, primeira.t + (l.offset || 0) - 1));
+  } catch { /* sem letra: usa os 8 s */ }
+  return REVELAR_EM;
+}
+
+function revelar(): void {
+  const t = S.state.tocando;
+  if (!t?.sp || t.sp.revelada) return;
+  t.sp.revelada = true;
+  mudou();
+}
+
+/** Com a música tocando, revela quando a posição chegar no ponto marcado (refeito a cada âncora) */
+function agendarRevelacao(): void {
+  if (S.timerRevelar) {
+    clearTimeout(S.timerRevelar);
+    S.timerRevelar = null;
+  }
+  const t = S.state.tocando;
+  if (!t?.sp || t.sp.revelada || t.fase !== 'cantando' || !t.anchor.playing) return;
+  const pos = t.anchor.pos + (Date.now() - t.anchor.at) / 1000;
+  const falta = Math.max(0, ((t.sp.revelarEm ?? REVELAR_EM) - pos) * 1000);
+  S.timerRevelar = setTimeout(() => {
+    S.timerRevelar = null;
+    revelar();
+  }, falta);
+}
+
+const TITULO_SURPRESA = 'Música surpresa';
+
+function verItem(i: FilaItem, aparelho: string | null): FilaItem {
+  if (!i.sp) return i;
+  const { sp, ...resto } = i;
+  if (sp.dono === aparelho) return { ...resto, surpresa: 'minha' };
+  return {
+    ...resto,
+    songId: resto.songId ? sp.alias : null,
+    titulo: TITULO_SURPRESA,
+    artista: undefined,
+    capaUrl: null,
+    erro: resto.erro ? 'Não deu para preparar a música surpresa' : undefined,
+    surpresa: 'oculta',
+  };
+}
+
+function verTocando(t: Tocando, aparelho: string | null): Tocando {
+  if (!t.sp) return t;
+  const { sp, ...resto } = t;
+  // id e áudio sempre pelo id falso enquanto ela toca: na revelação a TV não recarrega nada
+  const trocar = (u: string) => u.replace(`/api/media/${encodeURIComponent(t.songId)}/`, `/api/media/${sp.alias}/`);
+  const base: Tocando = { ...resto, songId: sp.alias, instrumentalUrl: trocar(t.instrumentalUrl), vocalUrl: trocar(t.vocalUrl), revelarEm: sp.revelarEm };
+  if (sp.revelada) return { ...base, surpresa: 'revelada' };
+  if (sp.dono === aparelho) return { ...base, surpresa: 'minha' };
+  return { ...base, titulo: TITULO_SURPRESA, artista: undefined, capaUrl: null, recordes: [], surpresa: 'oculta' };
+}
+
+/** Estado do jeito que um aparelho pode ver (surpresas dos outros escondidas) */
+export function estadoPara(aparelho: string | null): LiveState {
+  const st = getState();
+  if (!st.tocando?.sp && !st.fila.some(i => i.sp)) return st;
+  return { ...st, fila: st.fila.map(i => verItem(i, aparelho)), tocando: st.tocando ? verTocando(st.tocando, aparelho) : null };
+}
+
+/** Surpresa ainda escondida ligada a um processamento (download da música ou notas refeitas) */
+function surpresaDoJob(j: JobInfo): SurpresaInterna | null {
+  const st = getState();
+  for (const i of st.fila) {
+    if (i.sp && ((j.filaId && i.id === j.filaId) || (j.songId && i.songId === j.songId))) return i.sp;
+  }
+  const t = st.tocando;
+  if (t?.sp && !t.sp.revelada && ((j.filaId && t.filaId === j.filaId) || j.songId === t.songId)) return t.sp;
+  return null;
+}
+
+export function jobPara(j: JobInfo, aparelho: string | null): JobInfo {
+  const sp = surpresaDoJob(j);
+  if (!sp || sp.dono === aparelho) return j;
+  return { ...j, titulo: TITULO_SURPRESA, songId: null, erro: j.erro ? 'Não deu para preparar a música surpresa' : undefined };
+}
+
+/** Músicas baixadas para uma surpresa: ficam fora da biblioteca dos outros até serem reveladas */
+export function ocultasNaBiblioteca(aparelho: string | null): Set<string> {
+  const st = getState();
+  const ids = new Set<string>();
+  for (const i of st.fila) if (i.sp?.nova && i.sp.dono !== aparelho && i.songId) ids.add(i.songId);
+  const t = st.tocando;
+  if (t?.sp?.nova && !t.sp.revelada && t.sp.dono !== aparelho) ids.add(t.songId);
+  return ids;
 }

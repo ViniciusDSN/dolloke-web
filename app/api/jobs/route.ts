@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server';
 import { cancelarJob, listarJobs, repetirJob } from '@/lib/server/jobs';
+import { aparelhoValido } from '@/lib/server/safe';
+import { jobPara } from '@/lib/server/store';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
-  return NextResponse.json(listarJobs());
+export async function GET(req: Request) {
+  const d = new URL(req.url).searchParams.get('d');
+  const aparelho = aparelhoValido(d) ? d : null;
+  return NextResponse.json(listarJobs().map(j => jobPara(j, aparelho)));
 }
 
 export async function POST(request: Request) {

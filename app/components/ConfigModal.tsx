@@ -41,26 +41,6 @@ function Chave({ ligado, onChange, titulo, dica }: { ligado: boolean; onChange: 
   );
 }
 
-function Deslizante({ titulo, dica, valor, onCommit }: { titulo: string; dica: string; valor: number; onCommit: (v: number) => void }) {
-  const [v, setV] = useState(valor);
-  return (
-    <div className="py-3">
-      <div className="flex justify-between items-baseline">
-        <p className="text-sm font-bold text-zinc-200">{titulo}</p>
-        <span className="text-xs font-mono font-bold text-zinc-300">{v} ms</span>
-      </div>
-      <p className="text-xs text-zinc-500 leading-snug mb-2">{dica}</p>
-      <input
-        type="range" min="0" max="600" step="10" value={v}
-        onChange={e => setV(parseInt(e.target.value, 10))}
-        onPointerUp={() => onCommit(v)}
-        onKeyUp={() => onCommit(v)}
-        className="w-full accent-emerald-500"
-      />
-    </div>
-  );
-}
-
 export default function ConfigModal({ config, filaActions, onClose }: Props) {
   const [etapas, setEtapas] = useState<Etapa[]>(['notas', 'letra', 'volume']);
   const [msgReproc, setMsgReproc] = useState('');
@@ -111,13 +91,6 @@ export default function ConfigModal({ config, filaActions, onClose }: Props) {
 
           <Chave ligado={config.graficoAoVivo} onChange={v => set({ graficoAoVivo: v })} titulo="Pontuação e gráfico ao vivo" dica="Pontos e afinação durante a música, na TV e em todos os celulares. Desligado, ninguém vê os pontos até o fim." />
           <Chave ligado={config.normalizarVolume} onChange={v => set({ normalizarVolume: v })} titulo="Igualar o volume entre músicas" dica="Usa o volume medido de cada música (-14 LUFS). Desligue se não gostar." />
-
-          <Deslizante
-            titulo="Atraso dos microfones do PC"
-            dica="Compensa o atraso da placa de som na pontuação dos microfones ligados no PC."
-            valor={config.latencyPC}
-            onCommit={v => set({ latencyPC: v })}
-          />
 
           <EnderecoSeguro />
 

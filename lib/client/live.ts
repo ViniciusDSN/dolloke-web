@@ -10,6 +10,7 @@
 import { useSyncExternalStore } from 'react';
 import type { JobInfo, LiveState, PlaybackAnchor } from '../shared/types';
 import { agoraServidor, manterRelogio } from './relogio';
+import { idAparelho } from './aparelho';
 
 type Ouvinte = (dados: unknown) => void;
 
@@ -71,7 +72,10 @@ class CanalAoVivo {
 
   private conectar() {
     this.es?.close();
-    const es = new EventSource(this.modo ? `/api/sse?modo=${encodeURIComponent(this.modo)}` : '/api/sse');
+    // d = aparelho: o servidor manda as músicas surpresa dos outros escondidas
+    const q = new URLSearchParams({ d: idAparelho() });
+    if (this.modo) q.set('modo', this.modo);
+    const es = new EventSource(`/api/sse?${q}`);
     this.es = es;
     es.onopen = () => {
       this.publicar({ conectado: true });
@@ -110,7 +114,7 @@ class CanalAoVivo {
       if (!this.poll) {
         this.poll = setInterval(async () => {
           try {
-            this.aplicarEstado(await (await fetch('/api/fila')).json());
+            this.aplicarEstado(await (await fetch(`/api/fila?d=${idAparelho()}`)).json());
           } catch { /* servidor fora */ }
         }, 3000);
       }

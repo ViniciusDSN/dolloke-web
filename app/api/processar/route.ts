@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/server/db';
 import { acharPorYoutube } from '@/lib/server/library';
 import { enfileirarDownload } from '@/lib/server/jobs';
-import { slug, textoCurto, urlYoutube, numeroEntre } from '@/lib/server/safe';
-import { adicionarNaFila, atualizarItemFila, itemDaBiblioteca } from '@/lib/server/store';
+import { aparelhoValido, slug, textoCurto, urlYoutube, numeroEntre } from '@/lib/server/safe';
+import { adicionarNaFila, atualizarItemFila, itemDaBiblioteca, marcarSurpresa } from '@/lib/server/store';
+import type { FilaItem } from '@/lib/shared/types';
 
 // Pede uma música nova: entra na fila do karaokê na hora (como "processando")
 // e o servidor baixa/separa em segundo plano, uma por vez.
@@ -37,13 +38,20 @@ export async function POST(request: Request) {
   const lrc = typeof body.lrc === 'string' && body.lrc.length <= 200_000 ? body.lrc : undefined;
   const capaUrl = capaValida(body.capaUrl);
   const duracao = numeroEntre(body.duracao, 1, 60 * 60) ?? undefined;
+  // música surpresa: só o aparelho que pediu vê o nome
+  const surpresa = body.surpresa === true;
+  if (surpresa && !aparelhoValido(body.aparelho)) return NextResponse.json({ ok: false, erro: 'Aparelho não identificado' }, { status: 400 });
+  const marcar = (item: FilaItem, nova: boolean) => {
+    if (surpresa) marcarSurpresa(item, body.aparelho as string, nova);
+    return item;
+  };
 
   // já existe na biblioteca? só coloca na fila
   const existente = acharPorYoutube(yt.id);
   if (existente?.pronto) {
     const item = itemDaBiblioteca(existente.id);
     if (item) {
-      adicionarNaFila(item);
+      adicionarNaFila(marcar(item, false));
       return NextResponse.json({ ok: true, songId: existente.id, existente: true });
     }
   }
@@ -57,7 +65,7 @@ export async function POST(request: Request) {
   if (pend) return NextResponse.json({ ok: true, songId, jobId: String(pend.id), duplicado: true });
 
   const filaId = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-  adicionarNaFila({ id: filaId, songId: null, titulo, artista, capaUrl, status: 'aguardando' });
+  adicionarNaFila(marcar({ id: filaId, songId: null, titulo, artista, capaUrl, status: 'aguardando' }, true));
   const job = enfileirarDownload({ ytUrl: yt.url, ytId: yt.id, songId, titulo, artista, lrc, capaUrl, duracao }, filaId);
   atualizarItemFila(filaId, { jobId: job.id });
 

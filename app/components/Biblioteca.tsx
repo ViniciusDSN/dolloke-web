@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import type { BibliotecaItem, OrdemTipo, OrdemDirecao } from '../types';
 import type { FilaActions } from '../hooks/useFilaActions';
 import { api } from '@/lib/client/api';
-import { Music, Trophy, TriangleAlert } from 'lucide-react';
+import { Gift, Music, Trophy, TriangleAlert } from 'lucide-react';
 import PainelMusica from './PainelMusica';
 import EditorSincronia from './EditorSincronia';
 import { avisar } from '@/lib/client/aviso';
@@ -40,9 +40,10 @@ export default function Biblioteca({
   const [editingLeaderboardIndex, setEditingLeaderboardIndex] = useState<number | null>(null);
   const [tempLeaderboardName, setTempLeaderboardName] = useState('');
 
-  const handleAddToQueue = async (item: BibliotecaItem) => {
-    const r = await filaActions.addSong(item.id);
+  const handleAddToQueue = async (item: BibliotecaItem, surpresa = false) => {
+    const r = await filaActions.addSong(item.id, surpresa);
     if (!r.ok && r.erro) avisar(r.erro);
+    else if (r.ok && surpresa) avisar('Música surpresa na fila! Só você sabe qual é.');
   };
 
   return (
@@ -138,6 +139,16 @@ export default function Biblioteca({
                 <svg className="w-3.5 h-3.5 md:w-4 md:h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                 </svg>
+              </button>
+
+              {/* Música surpresa: só este aparelho vê o nome até ela começar */}
+              <button
+                onClick={() => handleAddToQueue(item, true)}
+                className="p-2 text-fuchsia-300 hover:text-black bg-transparent border border-fuchsia-400/50 hover:border-fuchsia-400 hover:bg-fuchsia-400 rounded-lg md:rounded-xl transition-all cursor-pointer flex items-center justify-center"
+                title="Música surpresa"
+                aria-label="Colocar como música surpresa"
+              >
+                <Gift className="w-3.5 h-3.5 md:w-4 md:h-4" />
               </button>
 
               {/* Botão de Adicionar à Fila */}

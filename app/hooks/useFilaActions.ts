@@ -1,6 +1,7 @@
 "use client";
 import { useMemo } from 'react';
 import { api } from '@/lib/client/api';
+import { idAparelho } from '@/lib/client/aparelho';
 import type { AppConfig, MobilePlayer } from '../types';
 
 type Resposta = { ok: boolean; erro?: string };
@@ -27,7 +28,8 @@ export function useFilaActions() {
     };
     return {
       send,
-      addSong: (songId: string) => send({ action: 'ADD_SONG', songId }),
+      addSong: (songId: string, surpresa = false) =>
+        send(surpresa ? { action: 'ADD_SONG', songId, surpresa, aparelho: idAparelho() } : { action: 'ADD_SONG', songId }),
       removeFromQueue: (id: string) => send({ action: 'REMOVE', id }),
       moveInQueue: (index: number, direction: number) => send({ action: 'MOVE', index, direction }),
       shuffleQueue: () => send({ action: 'SHUFFLE' }),

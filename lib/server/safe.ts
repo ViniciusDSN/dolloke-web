@@ -17,11 +17,25 @@ export function playerIdValido(id: unknown): id is string {
   return typeof id === 'string' && PLAYER_ID_RE.test(id);
 }
 
+/** Aparelho (id aleatório guardado no navegador): diz quem pediu uma música surpresa */
+export function aparelhoValido(id: unknown): id is string {
+  return typeof id === 'string' && /^[a-z0-9]{8,32}$/.test(id);
+}
+
+// id falso de música surpresa -> id real (o real tem o nome da música; os outros aparelhos só veem o falso)
+const gAlias = globalThis as unknown as { __dollokeAlias?: Map<string, string> };
+const ALIAS: Map<string, string> = gAlias.__dollokeAlias ?? (gAlias.__dollokeAlias = new Map());
+
+export function registrarAlias(alias: string, real: string | null): void {
+  if (real) ALIAS.set(alias, real);
+  else ALIAS.delete(alias);
+}
+
 /** Caminho da pasta da música, garantidamente dentro da biblioteca (ou null) */
 export function songDir(id: unknown): string | null {
   if (!songIdValido(id)) return null;
   const base = path.resolve(PATHS.BIBLIOTECA);
-  const dir = path.resolve(base, id);
+  const dir = path.resolve(base, ALIAS.get(id) ?? id);
   if (path.dirname(dir) !== base) return null;
   return dir;
 }

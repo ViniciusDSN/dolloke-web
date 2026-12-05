@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark; /* evita o modo escuro forçado de navegadores de TV */
   --background: #120a24;
   --foreground: #ffffff;
   --accent: #ffe600;
@@ -359,6 +360,7 @@ input[type="range"]::-webkit-slider-runnable-track {
   border-radius: 50%;
   background: #170f30;
 }
+.vinil-sem-furo::after { display: none; }
 .vinil-brilho {
   position: absolute;
   inset: 0;

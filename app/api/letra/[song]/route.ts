@@ -2,10 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { NextResponse } from 'next/server';
 import { enfileirarReprocessamento } from '@/lib/server/jobs';
-import { lerInfo, obterMusica, salvarInfo } from '@/lib/server/library';
+import { lerInfo, montarLetra, obterMusica, salvarInfo } from '@/lib/server/library';
 import { numeroEntre, songDir, songIdValido } from '@/lib/server/safe';
-import { ehLrcSincronizado, parseLrc } from '@/lib/shared/lyrics';
-import type { LetraData, LetraLinha } from '@/lib/shared/types';
 
 // Letra da música para exibir:
 //   letra.json = alinhada palavra por palavra (gerada pelo motor a partir da voz separada)
@@ -16,53 +14,6 @@ import type { LetraData, LetraLinha } from '@/lib/shared/types';
 export const dynamic = 'force-dynamic';
 
 type Ctx = { params: Promise<{ song: string }> };
-
-function lerTexto(file: string): string | null {
-  try {
-    return fs.readFileSync(file, 'utf-8');
-  } catch {
-    return null;
-  }
-}
-
-function montarLetra(id: string, dir: string): LetraData {
-  const info = lerInfo(id);
-  const offset = typeof info.lyricsOffset === 'number' ? info.lyricsOffset : 0;
-  const verificacao = info.letra?.verificacao;
-
-  const json = lerTexto(path.join(dir, 'letra.json'));
-  if (json) {
-    try {
-      const d = JSON.parse(json) as { linhas?: LetraLinha[]; fonte?: LetraData['fonte']; verificacao?: LetraData['verificacao'] };
-      if (Array.isArray(d.linhas) && d.linhas.length) {
-        return {
-          linhas: d.linhas,
-          fonte: d.fonte ?? info.letra?.fonte ?? 'desconhecida',
-          porPalavra: d.linhas.some(l => Array.isArray(l.words) && l.words.length > 0),
-          offset,
-          verificacao: d.verificacao ?? verificacao,
-        };
-      }
-    } catch { /* cai para o LRC */ }
-  }
-
-  for (const nome of ['letra.lrc', 'letra.txt']) {
-    const txt = lerTexto(path.join(dir, nome));
-    if (!txt || !txt.trim()) continue;
-    if (ehLrcSincronizado(txt)) {
-      const linhas = parseLrc(txt);
-      return {
-        linhas,
-        fonte: info.letra?.fonte ?? 'lrclib',
-        porPalavra: linhas.some(l => l.words?.length),
-        offset,
-        verificacao,
-      };
-    }
-    return { linhas: [], textoPlano: txt.trim(), fonte: info.letra?.fonte ?? 'lrclib', porPalavra: false, offset, verificacao };
-  }
-  return { linhas: [], fonte: 'desconhecida', porPalavra: false, offset };
-}
 
 export async function GET(_req: Request, ctx: Ctx) {
   const { song } = await ctx.params;

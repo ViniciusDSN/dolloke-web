@@ -9,6 +9,7 @@ export type {
   Dificuldade,
   FilaStatus,
   FilaItem,
+  SurpresaVista,
   PlaybackAnchor,
   Tocando,
   Jogador,

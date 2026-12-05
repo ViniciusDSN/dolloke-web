@@ -102,6 +102,21 @@ export function enfileirarReprocessamento(songId: string, titulo: string, etapas
   return criarJob('reprocessar', titulo, songId, null, { songId, etapas });
 }
 
+/**
+ * Música entrou na fila com o gabarito antigo (pyin, sem "metodo": "crepe")? Refaz só as notas
+ * em segundo plano (~8 s): as antigas tinham buracos em voz distorcida e notas graves falsas.
+ */
+export function atualizarNotasAntigas(songId: string, titulo: string): void {
+  try {
+    const dir = path.join(PATHS.BIBLIOTECA, songId);
+    const arq = path.join(dir, 'notas.json');
+    if (!fs.existsSync(arq)) return;
+    const n = JSON.parse(fs.readFileSync(arq, 'utf8')) as { metodo?: string };
+    if (n.metodo === 'crepe') return;
+    enfileirarReprocessamento(songId, titulo, ['notas']);
+  } catch { /* arquivo ruim: o reprocessamento manual resolve */ }
+}
+
 function atualizar(id: string, patch: Partial<{ status: string; progresso: number; etapa: string; erro: string | null }>, forcarAviso = false): void {
   const campos: string[] = [];
   const valores: unknown[] = [];

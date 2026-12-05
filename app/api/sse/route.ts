@@ -1,5 +1,7 @@
 import { hub } from '@/lib/server/events';
-import { getState, registrarTela } from '@/lib/server/store';
+import { estadoPara, jobPara, registrarTela } from '@/lib/server/store';
+import { aparelhoValido } from '@/lib/server/safe';
+import type { JobInfo } from '@/lib/shared/types';
 import { garantirWorker, listarJobs } from '@/lib/server/jobs';
 
 // Canal ao vivo (Server-Sent Events). Cada tipo de evento vai separado para o
@@ -12,7 +14,11 @@ export async function GET(req: Request) {
   const enc = new TextEncoder();
   let fechar: () => void = () => {};
   // TV/PC avisam quem são: um pedido do celular escolhe uma tela que está aberta para tocar o som
-  const modo = new URL(req.url).searchParams.get('modo');
+  const params = new URL(req.url).searchParams;
+  const modo = params.get('modo');
+  // aparelho: cada um vê a própria música surpresa; as dos outros chegam escondidas
+  const d = params.get('d');
+  const aparelho = aparelhoValido(d) ? d : null;
   let fechado = false;
 
   const stream = new ReadableStream({
@@ -26,13 +32,13 @@ export async function GET(req: Request) {
       };
 
       registrarTela(modo, 1);
-      enviar('state', getState());
-      enviar('jobs', listarJobs());
+      enviar('state', estadoPara(aparelho));
+      enviar('jobs', listarJobs().map(j => jobPara(j, aparelho)));
 
-      const onState = (s: unknown) => enviar('state', s);
+      const onState = () => enviar('state', estadoPara(aparelho));
       const onAnchor = (a: unknown) => enviar('anchor', a);
       const onPitch = (p: unknown) => enviar('pitch', p);
-      const onJob = (j: unknown) => enviar('job', j);
+      const onJob = (j: JobInfo) => enviar('job', jobPara(j, aparelho));
       const onLibrary = () => enviar('library', {});
       const onHistory = () => enviar('history', {});
       hub.on('state', onState);

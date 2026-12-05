@@ -19,6 +19,8 @@ interface Props {
   carregando?: boolean;
   /** avisa o palco quando a introdução longa começa/termina (o título vai para o centro e volta) */
   onIntro?: (ativa: boolean) => void;
+  /** música surpresa ainda escondida: nenhuma linha da letra aparece */
+  esconderPrevia?: boolean;
 }
 
 const PAUSA_MIN = 6; // s sem cantar para mostrar a barra de pausa
@@ -37,7 +39,8 @@ const TAMANHO = {
 /** Encolhe as linhas que não cabem na largura (mesma regra para todas) */
 function encaixar(caixa: HTMLElement | null) {
   if (!caixa) return;
-  const largura = caixa.clientWidth * 0.86; // folga para a faixa da linha atual
+  // folga para a faixa da linha atual e para a borda que muitas TVs cortam (overscan)
+  const largura = caixa.clientWidth * 0.78;
   caixa.querySelectorAll<HTMLElement>('[data-linha]').forEach(el => {
     el.style.fontSize = '';
     const w = el.scrollWidth;
@@ -48,7 +51,7 @@ function encaixar(caixa: HTMLElement | null) {
   });
 }
 
-export default function LetraAoVivo({ letra, getPos, duracao, carregando, onIntro }: Props) {
+export default function LetraAoVivo({ letra, getPos, duracao, carregando, onIntro, esconderPrevia }: Props) {
   const linhas = useMemo<LetraLinha[]>(() => {
     if (!letra) return [];
     const off = letra.offset || 0;
@@ -80,6 +83,8 @@ export default function LetraAoVivo({ letra, getPos, duracao, carregando, onIntr
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => encaixar(el));
     ro.observe(el);
+    // a fonte da letra pode chegar depois da primeira medida (TV lenta): mede de novo
+    document.fonts?.ready.then(() => encaixar(el)).catch(() => {});
     return () => ro.disconnect();
   }, [linhas.length]);
 
@@ -171,7 +176,7 @@ export default function LetraAoVivo({ letra, getPos, duracao, carregando, onIntr
 
   if (letra?.textoPlano) {
     return (
-      <div ref={planoRef} className="w-full h-full overflow-y-hidden p-4 max-w-3xl">
+      <div ref={planoRef} className="w-full h-full overflow-y-hidden p-4 max-w-3xl" style={esconderPrevia ? { visibility: 'hidden' } : undefined}>
         <p className="text-zinc-100 leading-relaxed whitespace-pre-wrap font-medium text-center tv-lyric-text py-[40vh]">
           {letra.textoPlano}
         </p>
@@ -194,7 +199,7 @@ export default function LetraAoVivo({ letra, getPos, duracao, carregando, onIntr
             <div ref={barraRef} className="h-full w-full bg-emerald-500 rounded-full origin-left" style={{ transform: 'scaleX(0)' }} />
           </div>
         </div>
-        {linhas[0] && <p className="mt-[4vh] font-display font-extrabold text-white/55 whitespace-nowrap text-[clamp(1.1rem,2.2vw,2.4rem)]"><TextoComBacking texto={linhas[0].text} /></p>}
+        {linhas[0] && !esconderPrevia && <p className="mt-[4vh] font-display font-extrabold text-white/55 whitespace-nowrap text-[clamp(1.1rem,2.2vw,2.4rem)]"><TextoComBacking texto={linhas[0].text} /></p>}
       </div>
     );
   }
@@ -207,7 +212,8 @@ export default function LetraAoVivo({ letra, getPos, duracao, carregando, onIntr
   ];
 
   return (
-    <div ref={caixaRef} className="flex flex-col items-center w-full px-4 md:px-10 font-display">
+    // surpresa ainda escondida: as linhas ficam invisíveis (letra que começa cedo apareceria no 3, 2, 1)
+    <div ref={caixaRef} className="flex flex-col items-center w-full px-4 md:px-10 font-display" style={esconderPrevia ? { visibility: 'hidden' } : undefined}>
       {slots.map(({ k, papel }) => {
         const l = k >= 0 ? linhas[k] : undefined;
         const mostrarPausa = pausa && papel === 'proxima';

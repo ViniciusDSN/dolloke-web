@@ -21,6 +21,30 @@ export interface FilaItem {
   status: FilaStatus;
   jobId?: string;
   erro?: string;
+  /** música surpresa, do jeito que cada aparelho vê (ver SurpresaVista) */
+  surpresa?: SurpresaVista;
+  /** só no servidor: dados da surpresa (nunca vai para os aparelhos) */
+  sp?: SurpresaInterna;
+}
+
+/**
+ * Música surpresa vista por um aparelho:
+ * minha = foi este aparelho que pediu (vê tudo); oculta = nome e capa escondidos;
+ * revelada = estava escondida e acabou de ser revelada (a TV anima a capa)
+ */
+export type SurpresaVista = 'minha' | 'oculta' | 'revelada';
+
+/** Só no servidor */
+export interface SurpresaInterna {
+  /** aparelho que pediu */
+  dono: string;
+  /** id falso da música para os outros aparelhos (o id real tem o nome da música) */
+  alias: string;
+  /** baixada agora para a surpresa: fica fora da biblioteca dos outros até ser cantada */
+  nova: boolean;
+  /** posição (s) em que é revelada para todos */
+  revelarEm?: number;
+  revelada?: boolean;
 }
 
 /** Âncora de reprodução: a música estava na posição `pos` (s) no instante `at` (ms, relógio do servidor) */
@@ -49,6 +73,12 @@ export interface Tocando {
   seek?: { pos: number; n: number };
   /** recordes da música (top 5) para lobby/pódio */
   recordes: LeaderboardEntry[];
+  /** música surpresa, do jeito que cada aparelho vê */
+  surpresa?: SurpresaVista;
+  /** posição (s) em que a surpresa é revelada (vai junto para a TV mostrar a revelação na hora certa) */
+  revelarEm?: number;
+  /** só no servidor */
+  sp?: SurpresaInterna;
 }
 
 export interface Jogador {

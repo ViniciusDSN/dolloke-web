@@ -2,7 +2,7 @@
 import React from 'react';
 import type { YtResult, LrcResult } from '../types';
 import { formatTime } from '../utils/audio';
-import { Download, Loader2, PenLine, VolumeX } from 'lucide-react';
+import { Download, Gift, Loader2, PenLine, VolumeX } from 'lucide-react';
 
 interface SearchResultsProps {
   isSearching: boolean;
@@ -16,6 +16,8 @@ interface SearchResultsProps {
   onShowManualModal: () => void;
   onProcessNoLyrics: () => void;
   onProcess: () => void;
+  /** baixa e coloca na fila como música surpresa (só este aparelho vê o nome) */
+  onProcessSurpresa: () => void;
 }
 
 export default function SearchResults({
@@ -30,6 +32,7 @@ export default function SearchResults({
   onShowManualModal,
   onProcessNoLyrics,
   onProcess,
+  onProcessSurpresa,
 }: SearchResultsProps) {
   if (!isSearching && (!searchDone || ytResults.length === 0)) return null;
 
@@ -41,12 +44,21 @@ export default function SearchResults({
       </div>
 
       {!isSearching && selectedYt && selectedLrc && (
-        <button
-          onClick={onProcess}
-          className="w-full mb-6 bg-white text-black py-4 md:py-5 rounded-xl md:rounded-2xl font-bold text-base md:text-xl hover:scale-[1.02] active:scale-95 transition-all shadow-xl cursor-pointer flex items-center justify-center gap-2"
-        >
-          <Download className="w-5 h-5" /> Baixar e Adicionar à Fila
-        </button>
+        <div className="mb-6 flex flex-col sm:flex-row gap-2.5 md:gap-3">
+          <button
+            onClick={onProcess}
+            className="flex-1 bg-white text-black py-4 md:py-5 rounded-xl md:rounded-2xl font-bold text-base md:text-xl hover:scale-[1.02] active:scale-95 transition-all shadow-xl cursor-pointer flex items-center justify-center gap-2"
+          >
+            <Download className="w-5 h-5" /> Baixar e Adicionar à Fila
+          </button>
+          <button
+            onClick={onProcessSurpresa}
+            title="Ninguém mais vê qual é até ela começar a tocar"
+            className="sm:w-auto sm:px-6 bg-fuchsia-500/15 border border-fuchsia-400/60 text-fuchsia-200 py-3.5 md:py-5 rounded-xl md:rounded-2xl font-bold text-sm md:text-lg hover:bg-fuchsia-500/25 active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2"
+          >
+            <Gift className="w-5 h-5" /> Música surpresa
+          </button>
+        </div>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8">

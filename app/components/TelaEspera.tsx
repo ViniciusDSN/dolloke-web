@@ -1,6 +1,6 @@
 "use client";
 import React, { useCallback, useEffect, useState } from 'react';
-import { Crown, Maximize, Smartphone, User } from 'lucide-react';
+import { Crown, Smartphone, User } from 'lucide-react';
 import type { FilaItem, HistoricoItem } from '../types';
 import { api } from '@/lib/client/api';
 import { canal } from '@/lib/client/live';
@@ -60,27 +60,9 @@ export function RankingNoite({ historico, grande = false, max = 5 }: { historico
   );
 }
 
-/** Tela cheia sem teclado (controle da TV): some quando já está em tela cheia ou o navegador não deixa */
-function BotaoTelaCheia() {
-  const [cheia, setCheia] = useState(true); // escondido até saber (evita piscar no primeiro quadro)
-  useEffect(() => {
-    const ver = () => setCheia(!!document.fullscreenElement || !document.fullscreenEnabled);
-    ver();
-    document.addEventListener('fullscreenchange', ver);
-    return () => document.removeEventListener('fullscreenchange', ver);
-  }, []);
-  if (cheia) return null;
-  return (
-    <button
-      onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})}
-      className="bg-white/15 hover:bg-white/25 text-white font-semibold rounded-full px-[calc(var(--u)*1.6)] py-[1.2vh] text-[clamp(0.9rem,calc(var(--u)*1.2),1.4rem)] cursor-pointer flex items-center gap-2"
-    >
-      <Maximize className="w-[1.1em] h-[1.1em]" /> Tela cheia
-    </button>
-  );
-}
-
-export default function TelaEspera({ fila, onCantar, onAbrirBusca }: { fila: FilaItem[]; onCantar: () => void; onAbrirBusca: () => void }) {
+// Sem botões: na TV tudo é feito pelo celular (só o "Modo TV" do canto, que aparece com o ponteiro).
+// Sem tela cheia também: em tela cheia vários navegadores de TV cortavam as bordas.
+export default function TelaEspera({ fila }: { fila: FilaItem[] }) {
   const historico = useHistorico();
   const [enderecos, setEnderecos] = useState<string[]>([]);
   const [qr, setQr] = useState<string | null>(null);
@@ -118,19 +100,13 @@ export default function TelaEspera({ fila, onCantar, onAbrirBusca }: { fila: Fil
                 ? 'Tudo pronto para a próxima!'
                 : fila.some(i => i.status === 'processando' || i.status === 'aguardando')
                   ? 'Preparando a próxima música...'
-                  : 'Escolham a próxima música pelo celular ou pela busca.'}
+                  : 'Escolham a próxima música pelo celular.'}
             </p>
-            <div className="mt-[2vh] flex flex-wrap gap-3">
-              {temFila && (
-                <button onClick={onCantar} className="bg-emerald-500 text-zinc-950 font-display font-extrabold uppercase tracking-wider rounded-full px-[calc(var(--u)*2)] py-[1.2vh] text-[clamp(1rem,calc(var(--u)*1.4),1.7rem)] shadow-[0_8px_0_rgba(0,0,0,0.25)] hover:scale-105 active:translate-y-1 transition-transform cursor-pointer">
-                  Cantar agora
-                </button>
-              )}
-              <button onClick={onAbrirBusca} className="bg-white/15 hover:bg-white/25 text-white font-semibold rounded-full px-[calc(var(--u)*1.6)] py-[1.2vh] text-[clamp(0.9rem,calc(var(--u)*1.2),1.4rem)] cursor-pointer">
-                Buscar músicas
-              </button>
-              <BotaoTelaCheia />
-            </div>
+            {temFila && (
+              <p className="mt-[1vh] text-white/65 font-semibold text-[clamp(0.9rem,calc(var(--u)*1.3),1.6rem)]">
+                Para começar, abra o lobby pelo celular.
+              </p>
+            )}
           </div>
           <FilaCard fila={fila} />
         </div>

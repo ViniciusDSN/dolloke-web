@@ -43,7 +43,8 @@ export default function Biblioteca({
   const handleAddToQueue = async (item: BibliotecaItem, surpresa = false) => {
     const r = await filaActions.addSong(item.id, surpresa);
     if (!r.ok && r.erro) avisar(r.erro);
-    else if (r.ok && surpresa) avisar('Música surpresa na fila! Só você sabe qual é.');
+    else if (r.ok && surpresa) avisar('Música surpresa na fila! Só você sabe qual é.', 'surpresa');
+    else if (r.ok) avisar(`Na fila: ${item.titulo}`, 'ok');
   };
 
   return (

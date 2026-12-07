@@ -89,7 +89,6 @@ export default function ConfigModal({ config, filaActions, onClose }: Props) {
             </div>
           </div>
 
-          <Chave ligado={config.graficoAoVivo} onChange={v => set({ graficoAoVivo: v })} titulo="Pontuação e gráfico ao vivo" dica="Pontos e afinação durante a música, na TV e em todos os celulares. Desligado, ninguém vê os pontos até o fim." />
           <Chave ligado={config.normalizarVolume} onChange={v => set({ normalizarVolume: v })} titulo="Igualar o volume entre músicas" dica="Usa o volume medido de cada música (-14 LUFS). Desligue se não gostar." />
 
           <EnderecoSeguro />

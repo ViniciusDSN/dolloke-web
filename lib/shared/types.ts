@@ -97,6 +97,8 @@ export interface Jogador {
   atraso?: number;
   /** canal do microfone local (interface com 2 mics em um só aparelho) */
   canal?: 'mix' | 'L' | 'R';
+  /** escolheu cantar sem pontuar (celular ruim de microfone, ou só quer curtir) */
+  semPontos?: boolean;
 }
 
 export interface LeaderboardEntry {
@@ -153,7 +155,7 @@ export interface HistoricoItem {
   songId: string;
   titulo: string;
   capaUrl: string | null;
-  jogadores: { nome: string; fotoUrl: string | null; score: number; pct?: number; v?: number }[];
+  jogadores: { nome: string; fotoUrl: string | null; score: number; pct?: number; v?: number; semPontos?: boolean }[];
 }
 
 export type LetraTipo = 'palavra' | 'linha' | 'texto' | 'nenhuma';
@@ -239,6 +241,8 @@ export interface MobilePlayer {
   foto: string | null;
   deviceId?: string;
   canal?: 'mix' | 'L' | 'R';
+  /** cantar sem pontuar (fica salvo no celular) */
+  semPontos?: boolean;
 }
 
 /** Quadro de afinação: [tempo da música (s), nota MIDI (float, 0 = sem voz)] */

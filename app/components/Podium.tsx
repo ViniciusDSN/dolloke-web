@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Crown, Music2, Trophy, User } from 'lucide-react';
 import type { Jogador, FilaItem, LeaderboardEntry } from '../types';
 import { Capa } from './Palco';
@@ -50,6 +50,9 @@ export default function Podium({ jogadores, leaderboard = [], fila = [] }: Podiu
     return () => timers.forEach(t => clearTimeout(t));
   }, [total]);
 
+  // depois dos useEffect: o hook precisa rodar sempre, antes dos returns
+  const { areaRef, conteudoRef, escala } = useCaber([revelados, total]);
+
   if (total === 0) {
     return (
       <div className="flex flex-col items-center justify-center text-center fade-scale p-8 gap-6">
@@ -80,7 +83,7 @@ export default function Podium({ jogadores, leaderboard = [], fila = [] }: Podiu
   const ordemRevelacao = [...ordenados].reverse();
 
   return (
-    <div className="w-full h-full flex flex-col items-center justify-center px-[4vw] py-[4vh] relative">
+    <div ref={areaRef} className="w-full h-full relative overflow-hidden">
       {todos && (
         <div className="absolute inset-0 pointer-events-none z-50 overflow-hidden">
           {CONFETE.map((c, i) => (
@@ -93,11 +96,17 @@ export default function Podium({ jogadores, leaderboard = [], fila = [] }: Podiu
         </div>
       )}
 
+      {/* tamanho natural, depois encolhido inteiro para caber (8 cantores não saem mais da tela) */}
+      <div
+        ref={conteudoRef}
+        className="absolute left-1/2 top-1/2 flex flex-col items-center px-[2vw] py-[2vh] origin-center"
+        style={{ transform: `translate(-50%, -50%) scale(${escala})` }}
+      >
       <span className="bg-emerald-500 text-zinc-950 font-display font-extrabold rounded-full px-6 py-1.5 text-[clamp(1rem,1.5vw,1.8rem)] mb-[4vh] fade-scale">
         {todos ? 'Resultado' : 'Revelando...'}
       </span>
 
-      <div className="flex flex-col lg:flex-row items-center justify-center gap-[4vw] w-full flex-1 min-h-0">
+      <div className="flex flex-row items-center justify-center gap-[4vw]">
         <div className="flex flex-col items-center">
           {todos && total >= 2 ? (
             <div className="flex items-end gap-[2vw]">
@@ -167,8 +176,33 @@ export default function Podium({ jogadores, leaderboard = [], fila = [] }: Podiu
           </div>
         )}
       </div>
+      </div>
     </div>
   );
+}
+
+/** Escala que faz o conteúdo (no tamanho natural) caber inteiro na área */
+function useCaber(deps: unknown[]) {
+  const areaRef = useRef<HTMLDivElement>(null);
+  const conteudoRef = useRef<HTMLDivElement>(null);
+  const [escala, setEscala] = useState(1);
+  useLayoutEffect(() => {
+    const area = areaRef.current;
+    const conteudo = conteudoRef.current;
+    if (!area || !conteudo) return;
+    const medir = () => {
+      // offsetWidth/Height ignoram o transform: é o tamanho natural
+      const f = Math.min(1, (area.clientWidth * 0.95) / Math.max(1, conteudo.offsetWidth), (area.clientHeight * 0.95) / Math.max(1, conteudo.offsetHeight));
+      setEscala(Math.floor(f * 1000) / 1000);
+    };
+    medir();
+    const ro = new ResizeObserver(medir);
+    ro.observe(area);
+    ro.observe(conteudo);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return { areaRef, conteudoRef, escala };
 }
 
 // ==========================================
@@ -229,7 +263,7 @@ function ASeguir({ proximas }: { proximas: FilaItem[] }) {
       <div className="flex flex-col gap-2.5">
         {proximas.slice(0, 4).map(item => (
           <div key={item.id} className="flex items-center gap-3 min-w-0">
-            <Capa url={item.capaUrl} className="shrink-0 w-[clamp(34px,2.6vw,50px)] aspect-square rounded-[clamp(8px,0.7vw,14px)]" />
+            <Capa url={item.capaUrl} surpresa={item.surpresa === 'oculta'} className="shrink-0 w-[clamp(34px,2.6vw,50px)] aspect-square rounded-[clamp(8px,0.7vw,14px)]" />
             <div className="min-w-0">
               <p className="font-semibold text-white truncate text-[clamp(0.85rem,1vw,1.2rem)] leading-tight">{item.titulo}</p>
               {item.artista && <p className="text-white/70 truncate text-[clamp(0.7rem,0.8vw,0.95rem)]">{item.artista}</p>}

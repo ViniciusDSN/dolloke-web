@@ -16,6 +16,9 @@ interface MobileBottomBarProps {
   canOpenLobby: boolean;
   /** processamentos (para dizer por que o lobby ainda não abre) */
   jobs?: JobInfo[];
+  /** liga/desliga a pontuação da voz deste celular */
+  onSemPontos?: (semPontos: boolean) => void;
+  pontuacaoLigada?: boolean;
 }
 
 /** por que não dá para abrir o lobby ainda (nenhuma música pronta na fila) */
@@ -42,6 +45,8 @@ export default function MobileBottomBar({
   onAbrirLobby,
   canOpenLobby,
   jobs = [],
+  onSemPontos,
+  pontuacaoLigada = true,
 }: MobileBottomBarProps) {
   const cancelar = useDoisToques(() => filaActions.cancel());
   if (modo !== 'celular' || !state) return null;
@@ -73,14 +78,7 @@ export default function MobileBottomBar({
           </button>
         ) : isLobby ? (
           <div className="flex flex-col gap-2">
-            {!mobilePlayer ? (
-              <button
-                onClick={onAbrirRegistro}
-                className="w-full py-6 md:py-7 rounded-2xl md:rounded-3xl font-bold text-xl md:text-2xl bg-indigo-500 text-white shadow-[0_0_32px_rgba(99,102,241,0.75)] hover:scale-105 transition-all cursor-pointer flex items-center justify-center gap-2 animate-pulse"
-              >
-                CANTAR JUNTO <Mic className="w-6 h-6" />
-              </button>
-            ) : isInLobby ? (
+            {isInLobby ? (
               <button
                 onClick={() => filaActions.startSong()}
                 className="w-full py-5 md:py-6 rounded-2xl md:rounded-3xl font-bold text-lg md:text-xl bg-emerald-500 text-black shadow-[0_10px_40px_rgba(255,230,0,0.3)] hover:scale-105 transition-all cursor-pointer flex items-center justify-center gap-2"
@@ -88,11 +86,38 @@ export default function MobileBottomBar({
                 COMEÇAR O SHOW <Mic className="w-5 h-5" />
               </button>
             ) : (
+              <>
+                <button
+                  onClick={() => (mobilePlayer ? filaActions.joinLobby(mobilePlayer) : onAbrirRegistro())}
+                  className="w-full py-6 md:py-7 rounded-2xl md:rounded-3xl font-bold text-xl md:text-2xl bg-indigo-500 text-white hover:scale-105 shadow-[0_0_32px_rgba(99,102,241,0.75)] transition-all cursor-pointer flex items-center justify-center gap-2"
+                >
+                  CANTAR JUNTO <Mic className="w-6 h-6" />
+                </button>
+                {/* quem não vai cantar também pode dar o play (sem entrar na partida) */}
+                <button
+                  onClick={() => filaActions.startSong()}
+                  className="w-full py-3.5 rounded-2xl font-bold text-sm bg-zinc-800 text-zinc-100 border border-zinc-700 hover:bg-zinc-700 transition-all cursor-pointer active:scale-95"
+                >
+                  {state.jogadores.length ? 'Começar o show (sem mim)' : 'Só tocar (sem pontuar)'}
+                </button>
+              </>
+            )}
+            {mobilePlayer && isInLobby && pontuacaoLigada && onSemPontos && (
               <button
-                onClick={() => filaActions.joinLobby(mobilePlayer)}
-                className="w-full py-6 md:py-7 rounded-2xl md:rounded-3xl font-bold text-xl md:text-2xl bg-indigo-500 text-white hover:scale-105 shadow-[0_0_32px_rgba(99,102,241,0.75)] transition-all cursor-pointer animate-pulse"
+                role="switch"
+                aria-checked={!mobilePlayer.semPontos}
+                onClick={() => onSemPontos(!mobilePlayer.semPontos)}
+                className="w-full py-3 px-4 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-3 cursor-pointer active:scale-95 transition-all"
               >
-                CANTAR JUNTO
+                <span className="text-sm font-semibold text-zinc-200 text-left">
+                  Pontuar minha voz
+                  <span className="block text-xs font-normal text-zinc-500">
+                    {mobilePlayer.semPontos ? 'Você canta, mas fica fora do resultado' : 'Seu celular escuta e dá pontos'}
+                  </span>
+                </span>
+                <span className={`shrink-0 w-11 h-6 rounded-full p-0.5 transition-colors ${mobilePlayer.semPontos ? 'bg-zinc-700' : 'bg-emerald-500'}`}>
+                  <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${mobilePlayer.semPontos ? '' : 'translate-x-5'}`} />
+                </span>
               </button>
             )}
             {mobilePlayer && (

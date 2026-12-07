@@ -101,8 +101,9 @@ export default function SearchResults({
                       )}
                       {yt.title}
                     </p>
-                    <p className="text-[11px] md:text-xs text-zinc-500 mt-1 truncate">
-                      {yt.author} • <span className="font-mono text-zinc-400">{yt.durationText}</span>
+                    <p className="text-[11px] md:text-xs text-zinc-500 mt-1 flex gap-1 min-w-0">
+                      <span className="truncate">{yt.author}</span>
+                      <span className="shrink-0">• <span className="font-mono text-zinc-400">{yt.durationText}</span></span>
                     </p>
                   </div>
                 </div>
@@ -146,8 +147,9 @@ export default function SearchResults({
                         </span>
                       )}
                     </div>
-                    <p className="text-xs md:text-xs text-zinc-500 mt-1.5 md:mt-2 truncate">
-                      {lrc.artistName} • {formatTime(lrc.duration)}
+                    <p className="text-xs md:text-xs text-zinc-500 mt-1.5 md:mt-2 flex gap-1 min-w-0">
+                      <span className="truncate">{lrc.artistName}</span>
+                      <span className="shrink-0">• {formatTime(lrc.duration)}</span>
                     </p>
                   </div>
                 ))}

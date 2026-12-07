@@ -111,9 +111,11 @@ function useTelaAcesa(ativo: boolean) {
 type EstadoMic = 'desligado' | 'ligando' | 'ativo' | 'sem_permissao' | 'tocar_para_ligar';
 
 export default function MicrofoneCelular({ tocando, jogador, noServidor, config }: Props) {
-  const scoring = config.scoringEnabled;
-  // pontos/gráfico durante a música: chave global (vale para a TV e todos os celulares, ninguém vê antes)
-  const aoVivo = scoring && config.graficoAoVivo;
+  // quem escolheu não pontuar: microfone fica desligado e nada é enviado
+  const semPontos = noServidor?.semPontos ?? !!jogador.semPontos;
+  const scoring = config.scoringEnabled && !semPontos;
+  // pontuação ao vivo saiu (05/12: na TV ficava confusa e pulava quadros); pontos só no fim
+  const aoVivo = false as boolean;
   const fase = tocando.fase;
   const playerId = jogador.id;
 
@@ -254,7 +256,7 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
         const score = p.scoreAte(pos);
         const pct = p.pctAte(pos);
         setPlacar(a => (a.score === score && a.pct === pct ? a : { score, pct }));
-        if (config.graficoAoVivo && pendentesRef.current.length) {
+        if (aoVivo && pendentesRef.current.length) {
           api.aoVivo(playerId, pendentesRef.current, score);
         }
       }
@@ -270,7 +272,7 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
       setStatus(txt);
     }, LIVE_SEND_INTERVAL_MS);
     return () => clearInterval(t);
-  }, [fase, playerId, config.graficoAoVivo]);
+  }, [fase, playerId, aoVivo]);
 
   // guarda a voz no aparelho a cada 3 s (e ao sair da página), para sobreviver a um recarregar
   useEffect(() => {
@@ -441,7 +443,7 @@ export default function MicrofoneCelular({ tocando, jogador, noServidor, config 
               {aoVivo ? (
                 <span className="font-display text-4xl font-extrabold text-emerald-500 leading-none tabular-nums drop-shadow-[0_3px_0_rgba(40,8,80,0.45)]">{pts(placar.score)}</span>
               ) : (
-                <p className="text-sm font-semibold text-white/75 mt-0.5">{scoring ? `Pontos só no fim da música${status ? ` · ${status}` : ''}` : 'Pontuação desligada'}</p>
+                <p className="text-sm font-semibold text-white/75 mt-0.5">{scoring ? `Pontos só no fim da música${status ? ` · ${status}` : ''}` : semPontos ? 'Cantando sem pontuar' : 'Pontuação desligada'}</p>
               )}
             </div>
             {aoVivo && (

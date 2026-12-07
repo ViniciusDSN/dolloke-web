@@ -104,6 +104,38 @@ async function buscarMusicas(q: string): Promise<YtResult[]> {
   return saida;
 }
 
+function buscarLetras(q: string): Promise<unknown> {
+  return fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
+    headers: { 'User-Agent': UA },
+    signal: AbortSignal.timeout(8000),
+  }).then(r => (r.ok ? r.json() : []));
+}
+
+function lerLetras(v: unknown): LrcResult[] {
+  if (!Array.isArray(v)) return [];
+  return (v as Record<string, unknown>[])
+    .map(t => ({
+      id: Number(t.id),
+      trackName: String(t.trackName ?? ''),
+      artistName: String(t.artistName ?? ''),
+      duration: Number(t.duration) || 0,
+      syncedLyrics: typeof t.syncedLyrics === 'string' ? t.syncedLyrics : null,
+      plainLyrics: typeof t.plainLyrics === 'string' ? t.plainLyrics : null,
+    }))
+    .filter(t => t.syncedLyrics || t.plainLyrics);
+}
+
+/** "Artista - Música (Official Video) [4K]" vira "Artista Música" para o lrclib */
+function limparTitulo(s: string): string {
+  return s
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    .replace(/\b(official|oficial|video|v[ií]deo|clipe|audio|[áa]udio|lyrics?|letra|hd|4k|visualizer|ft\.?|feat\.?)\b/gi, ' ')
+    .replace(/[-–|•"]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+}
+
 export async function GET(request: Request) {
   const q = (new URL(request.url).searchParams.get('q') || '').trim().slice(0, 200);
   if (!q) return NextResponse.json({ error: 'Termo vazio' }, { status: 400 });
@@ -120,10 +152,7 @@ export async function GET(request: Request) {
 
   const [yt, lrc, musicas] = await Promise.allSettled([
     buscarYt(),
-    fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
-      headers: { 'User-Agent': UA },
-      signal: AbortSignal.timeout(8000),
-    }).then(r => (r.ok ? r.json() : [])),
+    buscarLetras(q),
     buscarMusicas(q),
   ]);
 
@@ -158,18 +187,32 @@ export async function GET(request: Request) {
     videos = videos.slice(0, 8);
   }
 
-  let lyrics: LrcResult[] = [];
-  if (lrc.status === 'fulfilled' && Array.isArray(lrc.value)) {
-    lyrics = (lrc.value as Record<string, unknown>[])
-      .map(t => ({
-        id: Number(t.id),
-        trackName: String(t.trackName ?? ''),
-        artistName: String(t.artistName ?? ''),
-        duration: Number(t.duration) || 0,
-        syncedLyrics: typeof t.syncedLyrics === 'string' ? t.syncedLyrics : null,
-        plainLyrics: typeof t.plainLyrics === 'string' ? t.plainLyrics : null,
-      }))
-      .filter(t => t.syncedLyrics || t.plainLyrics);
+  let lyrics: LrcResult[] = lrc.status === 'fulfilled' ? lerLetras(lrc.value) : [];
+
+  // o lrclib só acha com o nome certinho; o YouTube aguenta erro de digitação.
+  // Com poucas letras, busca de novo sem acento e com o nome que o YouTube corrigiu.
+  if (lyrics.length < 3) {
+    const tentativas = new Set<string>();
+    const semAcento = normalizar(q);
+    if (semAcento && semAcento !== q.toLowerCase()) tentativas.add(semAcento);
+    const m = musicas.status === 'fulfilled' ? musicas.value[0] : undefined;
+    if (m) tentativas.add(limparTitulo(`${m.title} ${m.author.replace(/ - Topic$/, '')}`));
+    if (videos[0]) tentativas.add(limparTitulo(videos[0].title));
+    tentativas.delete(q);
+    tentativas.delete('');
+    const extras = await Promise.allSettled([...tentativas].slice(0, 3).map(buscarLetras));
+    const vistos = new Set(lyrics.map(l => l.id));
+    for (const r of extras) {
+      if (r.status !== 'fulfilled') continue;
+      for (const l of lerLetras(r.value)) {
+        if (vistos.has(l.id)) continue;
+        vistos.add(l.id);
+        lyrics.push(l);
+      }
+    }
+  }
+
+  if (lyrics.length) {
 
     const top = videos[0];
     const pontuar = (l: LrcResult) => {

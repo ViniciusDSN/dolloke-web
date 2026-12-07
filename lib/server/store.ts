@@ -364,7 +364,8 @@ function registrarHistorico(t: Tocando, jogadores: Jogador[]): void {
       JSON.stringify(
         [...jogadores]
           .sort((a, b) => b.score - a.score)
-          .map(j => ({ nome: j.nome, fotoUrl: j.fotoUrl, score: j.score, pct: j.pct, v: 2 })),
+          // quem cantou sem pontuar entra com 0 (o ranking da noite ignora 0)
+          .map(j => (j.semPontos ? { nome: j.nome, fotoUrl: j.fotoUrl, score: 0, v: 2, semPontos: true } : { nome: j.nome, fotoUrl: j.fotoUrl, score: j.score, pct: j.pct, v: 2 })),
       ),
     );
   hub.emit('history');
@@ -456,7 +457,7 @@ export function aplicarAcao(body: Body): { ok: boolean; erro?: string; dados?: u
       bool('micEnabled');
       bool('scoringEnabled');
       bool('normalizarVolume');
-      bool('graficoAoVivo');
+      c.graficoAoVivo = false; // pontuação ao vivo saiu (confundia e pesava no celular)
       if (body.dificuldade === 'facil' || body.dificuldade === 'normal' || body.dificuldade === 'dificil') {
         c.dificuldade = body.dificuldade;
       }
@@ -496,6 +497,7 @@ export function aplicarAcao(body: Body): { ok: boolean; erro?: string; dados?: u
           canal: p.canal === 'L' || p.canal === 'R' ? p.canal : undefined,
           cor: corLivre(),
           score: 0,
+          ...(p.semPontos === true ? { semPontos: true } : {}),
         });
       } else if (existente) {
         if (typeof p.nome === 'string') existente.nome = textoCurto(p.nome, 40) || existente.nome;
@@ -503,6 +505,10 @@ export function aplicarAcao(body: Body): { ok: boolean; erro?: string; dados?: u
         if (foto !== undefined) existente.fotoUrl = foto;
         if (typeof p.deviceId === 'string') existente.deviceId = p.deviceId.slice(0, 200);
         if (p.canal === 'L' || p.canal === 'R' || p.canal === 'mix') existente.canal = p.canal === 'mix' ? undefined : p.canal;
+        if (typeof p.semPontos === 'boolean') {
+          if (p.semPontos) existente.semPontos = true;
+          else delete existente.semPontos;
+        }
       }
       break;
     }
@@ -604,11 +610,11 @@ export function aplicarAcao(body: Body): { ok: boolean; erro?: string; dados?: u
       // pedido atrasado de outra música (ex.: tela espelho) não derruba a atual
       if (body.filaId && body.filaId !== st.tocando.filaId) return { ok: true };
       const t = st.tocando;
-      if (body.completed === true && st.config.scoringEnabled && st.jogadores.length) {
+      if (body.completed === true && st.config.scoringEnabled && st.jogadores.some(j => !j.semPontos)) {
         try {
           t.recordes = registrarRecordes(
             t.songId,
-            st.jogadores.map(j => ({ nome: j.nome, score: j.score, pct: j.pct })),
+            st.jogadores.filter(j => !j.semPontos).map(j => ({ nome: j.nome, score: j.score, pct: j.pct })),
           ).slice(0, 5);
         } catch (e) {
           console.error('[Dolloke] falha ao gravar recordes:', e);

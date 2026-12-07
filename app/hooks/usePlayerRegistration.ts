@@ -137,6 +137,7 @@ export function usePlayerRegistration(modo: Modo, filaActions: FilaActions, stat
         foto: foto ?? editingPlayerFoto ?? null,
         deviceId: modo === 'pc' ? selectedMic || undefined : undefined,
         canal: modo === 'pc' ? selectedCanal : undefined,
+        ...(modo !== 'pc' && editando?.semPontos ? { semPontos: true } : {}),
       };
 
       if (modo === 'pc') {
@@ -188,6 +189,18 @@ export function usePlayerRegistration(modo: Modo, filaActions: FilaActions, stat
     [modo, listarMics],
   );
 
+  /** Celular: liga/desliga a pontuação da própria voz (fica guardado no aparelho) */
+  const definirSemPontos = useCallback(
+    (semPontos: boolean) => {
+      if (!mobilePlayer) return;
+      const p: MobilePlayer = { ...mobilePlayer, semPontos };
+      setMobilePlayer(p);
+      gravar(CHAVE_CELULAR, p);
+      if (state?.jogadores.some(j => j.id === p.id)) filaActions.updatePlayer(p);
+    },
+    [mobilePlayer, state, filaActions],
+  );
+
   /** Remove um cantor salvo neste PC */
   const esquecerLocal = useCallback(
     (id: string) => salvarLocais(localPlayers.filter(p => p.id !== id)),
@@ -208,6 +221,7 @@ export function usePlayerRegistration(modo: Modo, filaActions: FilaActions, stat
     localPlayers,
     esquecerLocal,
     mobilePlayer,
+    definirSemPontos,
     editingPlayerId,
     editingPlayerFoto,
     videoRef,

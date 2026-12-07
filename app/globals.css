@@ -397,3 +397,9 @@ input[type="range"]::-webkit-slider-runnable-track {
   from { transform: translateX(120%); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
+
+/* TV: ponteiro do controle some quando fica parado (o botão de modo some junto) */
+.tv-ocioso,
+.tv-ocioso * {
+  cursor: none !important;
+}

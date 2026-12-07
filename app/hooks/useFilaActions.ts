@@ -8,7 +8,7 @@ type Resposta = { ok: boolean; erro?: string };
 
 /** Corpo de cantor enviado ao servidor (foto pequena em dataURL) */
 function corpoCantor(p: MobilePlayer) {
-  return { id: p.id, nome: p.nome, foto: p.foto, deviceId: p.deviceId, canal: p.canal ?? 'mix' };
+  return { id: p.id, nome: p.nome, foto: p.foto, deviceId: p.deviceId, canal: p.canal ?? 'mix', semPontos: !!p.semPontos };
 }
 
 /**

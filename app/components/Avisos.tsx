@@ -1,9 +1,16 @@
 "use client";
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, Info, X } from 'lucide-react';
-import { ouvirAvisos, type Aviso } from '@/lib/client/aviso';
+import { AlertCircle, CircleCheck, Gift, Info, X } from 'lucide-react';
+import { ouvirAvisos, type Aviso, type TipoAviso } from '@/lib/client/aviso';
 
 const DURACAO_MS = 4500;
+
+const ESTILO: Record<TipoAviso, string> = {
+  erro: 'bg-red-950/90 border-red-500/40 text-red-100',
+  info: 'bg-zinc-900/95 border-zinc-700 text-zinc-100',
+  ok: 'bg-emerald-950/90 border-emerald-500/40 text-emerald-50',
+  surpresa: 'bg-fuchsia-950/90 border-fuchsia-400/50 text-fuchsia-50',
+};
 
 /** Pilha de avisos no topo da tela; cada um some sozinho (ou ao tocar no X). */
 export default function Avisos() {
@@ -27,10 +34,18 @@ export default function Avisos() {
           key={a.id}
           role="status"
           className={`pointer-events-auto flex items-start gap-2.5 rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-md text-sm font-semibold animate-[entraDireita_0.25s_ease-out] ${
-            a.tipo === 'erro' ? 'bg-red-950/90 border-red-500/40 text-red-100' : 'bg-zinc-900/95 border-zinc-700 text-zinc-100'
+            ESTILO[a.tipo]
           }`}
         >
-          {a.tipo === 'erro' ? <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-red-400" /> : <Info className="w-4 h-4 mt-0.5 shrink-0 text-emerald-400" />}
+          {a.tipo === 'erro' ? (
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-red-400" />
+          ) : a.tipo === 'ok' ? (
+            <CircleCheck className="w-4 h-4 mt-0.5 shrink-0 text-emerald-400" />
+          ) : a.tipo === 'surpresa' ? (
+            <Gift className="w-4 h-4 mt-0.5 shrink-0 text-fuchsia-300" />
+          ) : (
+            <Info className="w-4 h-4 mt-0.5 shrink-0 text-emerald-400" />
+          )}
           <span className="flex-1">{a.texto}</span>
           <button onClick={() => setAvisos(l => l.filter(x => x.id !== a.id))} className="shrink-0 text-white/60 hover:text-white cursor-pointer" aria-label="Fechar aviso">
             <X className="w-4 h-4" />

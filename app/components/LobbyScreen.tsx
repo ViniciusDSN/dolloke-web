@@ -131,12 +131,12 @@ export default function LobbyScreen({
               )}
             </div>
           ) : (
-            <div className="flex flex-col items-center gap-3">
-              {jogadores.length > 0 && <BotaoComecar autoFocus onClick={() => filaActions.startSong(host)} />}
-              <p className="text-white/75 font-semibold text-[clamp(0.9rem,1.2vw,1.5rem)]">
-                {jogadores.length ? 'Ou aperte "Começar o show" no celular' : 'Abra o Dolloke no celular, entre na partida e aperte "Começar o show"'}
-              </p>
-            </div>
+            // TV: ninguém aperta nada nela; quem começa é o celular
+            <p className="text-white/75 font-semibold text-center text-[clamp(0.9rem,1.2vw,1.5rem)]">
+              {jogadores.length
+                ? 'Aperte "Começar o show" no celular'
+                : 'Pelo celular: entre na partida, ou toque em "Só tocar" para cantar sem pontuar'}
+            </p>
           )}
         </div>
 

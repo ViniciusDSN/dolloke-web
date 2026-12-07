@@ -23,6 +23,7 @@ import LobbyScreen from './components/LobbyScreen';
 import MobileBottomBar from './components/MobileBottomBar';
 import KaraokePlayer from './components/KaraokePlayer';
 import TelaEspera, { RankingNoite, useHistorico } from './components/TelaEspera';
+import TrocarModoTV from './components/TrocarModoTV';
 import { avisar } from '@/lib/client/aviso';
 import AbasCelular, { type AbaCelular } from './components/AbasCelular';
 
@@ -37,8 +38,6 @@ export default function Home() {
   const router = useRouter();
 
   const [query, setQuery] = useState('');
-  // TV sem música mostra a tela de espera; "Buscar músicas" abre a central
-  const [buscaNaTV, setBuscaNaTV] = useState(false);
   const historico = useHistorico();
   const biblioteca = useBiblioteca(query);
   // celular: aba aberta; mandou baixar uma música, vai para a fila ver o progresso
@@ -54,14 +53,6 @@ export default function Home() {
   const fila = useMemo(() => state?.fila ?? [], [state]);
   const config = state?.config;
   const ehTela = modo === 'tv' || modo === 'pc';
-
-  // começou uma música: quando ela acabar, a TV volta para a tela de espera
-  const tocandoId = tocando?.filaId ?? null;
-  const [tocandoVisto, setTocandoVisto] = useState(tocandoId);
-  if (tocandoId !== tocandoVisto) {
-    setTocandoVisto(tocandoId);
-    if (tocandoId) setBuscaNaTV(false);
-  }
 
   // celular inscrito na partida vai para a tela de cantar
   const mobilePlayer = registration.mobilePlayer;
@@ -99,8 +90,8 @@ export default function Home() {
     if (!prox) return avisar('Nenhuma música está pronta na fila ainda!');
     const r = await filaActions.play(prox.id, ehTela ? (modo as 'tv' | 'pc') : undefined);
     if (!r.ok) return avisar(r.erro || 'Não foi possível abrir o lobby.');
-    if (modo === 'celular' && mobilePlayer) await filaActions.joinLobby(mobilePlayer);
-  }, [fila, modo, ehTela, filaActions, mobilePlayer]);
+    // quem abre o lobby pelo celular não entra sozinho: escolhe "Cantar junto" ou "Só tocar"
+  }, [fila, ehTela, modo, filaActions]);
 
   const handleSearch = useCallback(
     async (e: React.FormEvent) => {
@@ -161,10 +152,15 @@ export default function Home() {
   // ==========================================
   // TV / PC COM MÚSICA (lobby ou palco)
   // ==========================================
+  // TV: o único botão é o de trocar o modo (aparece quando o ponteiro mexe)
+  const modoTV = modo === 'tv' ? <TrocarModoTV onModo={alterarModo} /> : null;
+
   if (ehTela && tocando) {
     const telaModo = modo as 'tv' | 'pc';
     if (tocando.fase === 'lobby') {
       return (
+        <>
+        {modoTV}
         <LobbyScreen
           tocando={tocando}
           jogadores={jogadores}
@@ -176,11 +172,13 @@ export default function Home() {
           cantoresLocais={registration.localPlayers}
           onEditarLocal={registration.abrirEditarPerfil}
         />
+        </>
       );
     }
 
     return (
       <div className="h-screen w-full flex overflow-hidden font-sans">
+        {modoTV}
         <KaraokePlayer key={tocando.filaId} tocando={tocando} jogadores={jogadores} modo={telaModo} config={config} fila={fila} />
       </div>
     );
@@ -191,8 +189,13 @@ export default function Home() {
   // ==========================================
   const hasPronto = fila.some(i => i.status === 'pronto');
 
-  if (modo === 'tv' && !buscaNaTV) {
-    return <TelaEspera fila={fila} onCantar={handleCantar} onAbrirBusca={() => setBuscaNaTV(true)} />;
+  if (modo === 'tv') {
+    return (
+      <>
+        {modoTV}
+        <TelaEspera fila={fila} />
+      </>
+    );
   }
 
   const searchResultsElement = (
@@ -298,15 +301,6 @@ export default function Home() {
         />
       )}
 
-      {modo === 'tv' && (
-        <button
-          onClick={() => setBuscaNaTV(false)}
-          className="fixed bottom-6 right-6 z-50 bg-emerald-500 text-zinc-950 font-bold rounded-full px-5 py-3 shadow-xl hover:scale-105 transition-transform cursor-pointer"
-        >
-          Voltar à tela de espera
-        </button>
-      )}
-
       <MobileBottomBar
         state={state}
         modo={modo}
@@ -315,6 +309,8 @@ export default function Home() {
         onAbrirRegistro={registration.abrirRegistro}
         onEditarPerfil={registration.abrirEditarPerfil}
         onAbrirLobby={handleCantar}
+        onSemPontos={registration.definirSemPontos}
+        pontuacaoLigada={config?.scoringEnabled !== false}
         canOpenLobby={hasPronto}
         jobs={jobs}
       />

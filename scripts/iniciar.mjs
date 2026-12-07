@@ -49,6 +49,42 @@ function precisaBuild() {
   return fontes.some(f => maisNovo(path.join(raiz, f)) > feito);
 }
 
+/**
+ * Motor instalado de dentro de um app da Microsoft Store (ex.: Claude) fica numa pasta virtual
+ * (AppData\Local\Packages\<app>\LocalCache\Local\Dolloke) que o resto do Windows não enxerga.
+ * Se a pasta real não tem o motor, liga cada item que falta na cópia virtual (junção, sem copiar GBs).
+ */
+function ligarMotor() {
+  const local = process.env.LOCALAPPDATA;
+  if (!local) return;
+  const real = path.join(local, 'Dolloke');
+  if (fs.existsSync(path.join(real, 'venv', 'Scripts', 'python.exe'))) return;
+  const pacotes = path.join(local, 'Packages');
+  let virtual = null;
+  for (const p of fs.existsSync(pacotes) ? fs.readdirSync(pacotes) : []) {
+    const c = path.join(pacotes, p, 'LocalCache', 'Local', 'Dolloke');
+    if (fs.existsSync(path.join(c, 'venv', 'Scripts', 'python.exe'))) {
+      virtual = c;
+      break;
+    }
+  }
+  if (!virtual) return;
+  fs.mkdirSync(real, { recursive: true });
+  for (const n of fs.readdirSync(virtual)) {
+    const destino = path.join(real, n);
+    if (fs.existsSync(destino)) continue;
+    const origem = path.join(virtual, n);
+    if (fs.statSync(origem).isDirectory()) fs.symlinkSync(origem, destino, 'junction');
+    else fs.copyFileSync(origem, destino);
+  }
+  console.log(`Motor ligado em ${real} (estava em ${virtual}).`);
+}
+try {
+  ligarMotor();
+} catch (e) {
+  console.error('Não consegui ligar o motor:', e.message);
+}
+
 const url = await endereco();
 if (await portaOcupada()) {
   console.log(`O Dolloke já está rodando. Abrindo ${url}`);

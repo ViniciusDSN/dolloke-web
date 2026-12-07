@@ -78,7 +78,8 @@ export function useSearch(onDownloadStarted?: () => void) {
         return;
       }
       resetState();
-      if (surpresa) avisar('Música surpresa na fila! Só você sabe qual é.');
+      if (surpresa) avisar('Música surpresa na fila! Só você sabe qual é.', 'surpresa');
+      else avisar(`Baixando e colocando na fila: ${titulo || selectedYt.title}`, 'ok');
       onDownloadStarted?.();
     },
     [selectedYt, onDownloadStarted, resetState],

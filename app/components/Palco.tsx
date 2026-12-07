@@ -236,26 +236,26 @@ export function FilaCard({ fila, max = 3, className = '' }: { fila: FilaItem[]; 
   );
 }
 
-/** Cantores da rodada (sem pontuação: o placar é surpresa no pódio) */
-export function Cantores({ jogadores, status }: { jogadores: Jogador[]; status?: string }) {
+/**
+ * Cantores da rodada numa faixa só, embaixo da letra (sem pontuação: o placar é surpresa no pódio).
+ * Muitos cantores: cada um encolhe (nome cortado com "..."), a faixa nunca sai da tela.
+ */
+export function Cantores({ jogadores }: { jogadores: Jogador[] }) {
   if (!jogadores.length) return null;
   return (
-    <div className="flex flex-col gap-[clamp(8px,0.8vw,16px)]">
+    <div className="flex justify-center gap-[clamp(6px,0.7vw,14px)] min-w-0">
       {jogadores.map((j, i) => {
         const cor = j.cor || CORES_JOGADORES[i % CORES_JOGADORES.length];
         return (
-          <div key={j.id} className="flex items-center gap-3 bg-white/15 backdrop-blur-sm rounded-full pl-[clamp(4px,0.4vw,8px)] pr-[clamp(14px,1.3vw,26px)] py-[clamp(4px,0.4vw,8px)] w-fit max-w-[22vw]">
-            <div className="shrink-0 w-[clamp(34px,3vw,60px)] aspect-square rounded-full overflow-hidden flex items-center justify-center" style={{ backgroundColor: cor }}>
+          <div key={j.id} className="flex items-center gap-[clamp(6px,0.5vw,10px)] bg-white/15 backdrop-blur-sm rounded-full p-[clamp(3px,0.3vw,6px)] pr-[clamp(10px,1vw,20px)] min-w-0 max-w-[18vw]">
+            <div className="shrink-0 w-[clamp(26px,2.2vw,44px)] aspect-square rounded-full overflow-hidden flex items-center justify-center" style={{ backgroundColor: cor }}>
               {j.fotoUrl ? (
                 <img src={j.fotoUrl} alt="" className="w-full h-full object-cover" />
               ) : (
                 <User className="w-1/2 h-1/2 text-zinc-950" />
               )}
             </div>
-            <div className="min-w-0">
-              <p className="font-semibold text-white truncate text-[clamp(0.85rem,1.1vw,1.35rem)] leading-tight">{j.nome}</p>
-              {status && <p className="text-white/70 text-[clamp(0.65rem,0.75vw,0.9rem)]">{status}</p>}
-            </div>
+            <p className="min-w-0 font-semibold text-white truncate text-[clamp(0.75rem,0.95vw,1.15rem)] leading-tight">{j.nome}</p>
           </div>
         );
       })}

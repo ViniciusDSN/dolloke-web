@@ -1,7 +1,7 @@
 // Avisos discretos (no lugar do alert() do navegador, que trava a tela).
 // Qualquer parte do app chama avisar(); o componente <Avisos /> do layout mostra e some sozinho.
 
-export type TipoAviso = 'erro' | 'info';
+export type TipoAviso = 'erro' | 'info' | 'ok' | 'surpresa';
 export interface Aviso {
   id: number;
   texto: string;

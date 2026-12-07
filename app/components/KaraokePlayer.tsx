@@ -6,12 +6,9 @@ import { api } from '@/lib/client/api';
 import { aplicarAjuste, decidirAjusteAtraso } from '@/lib/client/atraso';
 import { canal } from '@/lib/client/live';
 import { agoraServidor } from '@/lib/client/relogio';
-import type { GraficoAfinacao } from '@/lib/client/grafico';
 import { ANCHOR_INTERVAL_MS, POST_SONG_DELAY_MS, ganhoNormalizacao } from '@/lib/shared/constants';
-import { TOLERANCIA_SEMITONS } from '@/lib/shared/scoring';
 import { formatTime } from '@/lib/shared/lyrics';
 import LetraAoVivo from './LetraAoVivo';
-import GraficoAfinacaoView from './GraficoAfinacao';
 import { CabecalhoMusica, Cantores, FilaCard, FundoCapa, ProximaMusica } from './Palco';
 import Podium from './Podium';
 import { useMicsLocais } from '../hooks/useMicsLocais';
@@ -89,7 +86,6 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   const iniciouRef = useRef(false);
   const fimRef = useRef(false);
   const prazoRef = useRef(0);
-  const graficoRef = useRef<GraficoAfinacao | null>(null);
   const anfitriaoRef = useRef(anfitriao);
   const jogadoresRef = useRef(jogadores);
   useEffect(() => {
@@ -98,6 +94,9 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   }, [anfitriao, jogadores]);
   const cfg = { ...config, ...local };
   const scoring = config.scoringEnabled;
+  // quem pediu "sem pontuar" canta, mas fica fora do resultado
+  const pontuam = (jogadores.length ? jogadores : podio ?? []).filter(j => !j.semPontos);
+  const comPodio = scoring && pontuam.length > 0;
 
   // posição da música: o anfitrião lê o próprio áudio; o espelho segue a âncora
   const getPos = useCallback(() => (anfitriao ? motor.posicaoOuvida() : canal.posicao()), [motor, anfitriao]);
@@ -228,7 +227,6 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
     latenciaMs: cfg.latencyPC,
     getPos,
     tocando: () => motor.tocando,
-    onQuadro: (id, t, m) => graficoRef.current?.add(id, t, m),
   });
 
   // --- fim da música (só o anfitrião sabe quando o som acabou) ---
@@ -295,7 +293,6 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
     const s = tocando.seek;
     if (!s || s.n === seekRef.current) return;
     seekRef.current = s.n;
-    graficoRef.current?.limpar();
     if (!anfitriao || etapa !== 'tocando') return;
     motor.irPara(s.pos);
     publicar();
@@ -312,21 +309,21 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   }, [anfitriao, etapa, motor, publicar]);
 
   // --- resultado: espera as trilhas dos celulares (ou 8 s) ---
-  const todosEnviaram = jogadores.length > 0 && jogadores.every(j => j.enviou);
+  const todosEnviaram = pontuam.length > 0 && pontuam.every(j => j.enviou);
   useEffect(() => {
     if (etapaVista !== 'calculando') return;
     if (!prazoRef.current) prazoRef.current = Date.now() + 8000;
-    const espera = !scoring ? 0 : todosEnviaram ? 1200 : Math.max(0, prazoRef.current - Date.now());
+    const espera = !comPodio ? 0 : todosEnviaram ? 1200 : Math.max(0, prazoRef.current - Date.now());
     const t = setTimeout(() => {
       setPodio(jogadoresRef.current);
       setEtapa('podio');
     }, espera);
     return () => clearTimeout(t);
-  }, [etapaVista, todosEnviaram, scoring]);
+  }, [etapaVista, todosEnviaram, comPodio]);
 
   useEffect(() => {
     if (etapa !== 'podio') return;
-    const base = scoring ? Math.max(POST_SONG_DELAY_MS, 1500 + 2500 * jogadores.length + 7000) : 6000;
+    const base = comPodio ? Math.max(POST_SONG_DELAY_MS, 1500 + 2500 * pontuam.length + 7000) : 6000;
     // o espelho só fecha se o anfitrião sumiu (o servidor ignora FINISH de outra música)
     const espera = anfitriaoRef.current ? base : base + 6000;
     const t = setTimeout(() => api.acao({ action: 'FINISH', completed: true, filaId: tocando.filaId }).catch(() => {}), espera);
@@ -349,7 +346,6 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
 
   const irPara = useCallback(
     (p: number) => {
-      graficoRef.current?.limpar();
       if (!anfitriao) {
         api.acao({ action: 'SEEK', pos: p }).catch(() => {});
         return;
@@ -404,7 +400,7 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   // TELAS DE FIM
   // ==========================================
   if (etapaVista === 'calculando' || etapaVista === 'podio') {
-    if (!scoring) {
+    if (!comPodio) {
       return (
         <div className="h-full w-full relative flex flex-col items-center justify-center text-center fade-scale p-8 overflow-hidden">
           <FundoCapa capaUrl={tocando.capaUrl} />
@@ -423,23 +419,21 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
           <div className="relative z-10 flex flex-col items-center gap-6">
             <div className="w-20 h-20 border-[6px] border-white/25 border-t-emerald-500 rounded-full animate-spin" />
             <h1 className={`font-display font-extrabold text-white ${isTV ? 'text-4xl md:text-6xl' : 'text-3xl md:text-5xl'}`}>Somando os pontos...</h1>
-            {jogadores.length > 0 && (
+            {pontuam.length > 0 && (
               <p className="bg-white/15 rounded-full px-5 py-2 text-white text-base md:text-lg font-semibold">
-                {jogadores.filter(j => j.enviou).length} de {jogadores.length} cantores enviaram
+                {pontuam.filter(j => j.enviou).length} de {pontuam.length} cantores enviaram
               </p>
             )}
           </div>
         </div>
       );
     }
-    const lista = jogadores.length ? jogadores : podio ?? [];
-    return (
+        return (
       <div className="h-full w-full flex items-center justify-center relative overflow-hidden">
         <FundoCapa capaUrl={tocando.capaUrl} />
         <div className="relative z-10 w-full h-full flex items-center justify-center">
-          <Podium jogadores={lista} isTV={isTV} leaderboard={tocando.recordes} fila={fila} />
+          <Podium jogadores={pontuam} isTV={isTV} leaderboard={tocando.recordes} fila={fila} />
         </div>
-        <ProximaMusica fila={fila} atraso={4} />
       </div>
     );
   }
@@ -449,7 +443,6 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
   // ==========================================
   const carregando = anfitriao && motor.estado !== 'pronto';
   const duracao = (anfitriao && motor.duracao) || tocando.duracao || 0;
-  const mostrarGrafico = cfg.graficoAoVivo && scoring && notas.length > 0;
 
   return (
     <div className="h-full w-full relative overflow-hidden text-white">
@@ -498,7 +491,7 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
         </div>
       )}
 
-      {!anfitriao && (
+      {!anfitriao && !isTV && (
         <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-3 bg-zinc-950/80 rounded-full pl-5 pr-1.5 py-1.5 shadow-xl">
           <span className="text-xs md:text-sm font-semibold text-white/80">Som saindo {config.hostType === 'tv' ? 'na TV' : 'no PC'}</span>
           <button
@@ -512,52 +505,28 @@ export default function KaraokePlayer({ tocando, jogadores, modo, config, fila }
       )}
 
       <div className="relative z-10 h-full w-full flex flex-col px-[4vw] pt-[3vh] pb-[2.5vh]">
-        {/* topo: música + a seguir */}
+        {/* topo: música + a seguir (na introdução longa o título vai para o centro e o resto sai de cena) */}
         <div className="flex items-start justify-between gap-6 shrink-0">
           <div ref={cabecalhoRef} className="relative z-20 min-w-0 origin-center transition-transform duration-[900ms] ease-[cubic-bezier(0.65,0,0.35,1)] will-change-transform">
             <CabecalhoMusica titulo={tocando.titulo} artista={tocando.artista} capaUrl={tocando.capaUrl} vinil girando={tocandoAgora} surpresa={tocando.surpresa} />
           </div>
-          <FilaCard fila={fila} className="hidden md:block shrink-0" />
+          <FilaCard fila={fila} className={`hidden md:block shrink-0 transition-opacity duration-500 ${introAtiva ? 'opacity-0' : ''}`} />
         </div>
 
-        {/* meio: cantores + gráfico (sem gráfico, a letra fica aqui, no centro da tela) */}
-        <div className="flex-1 min-h-0 flex items-center gap-[2vw] py-[2vh]">
-          <div className={`shrink-0 hidden md:block ${mostrarGrafico ? 'w-[clamp(150px,18vw,340px)]' : 'w-[clamp(120px,12vw,240px)]'}`}>
+        {/* meio: a letra, com a largura toda da tela */}
+        <div className="flex-1 min-h-0 flex items-center justify-center py-[1.5vh]">
+          <LetraAoVivo letra={letra} getPos={getPos} tocando={tocandoAgora} isTV={isTV} duracao={duracao} carregando={letraCarregando} onIntro={setIntroAtiva} esconderPrevia={tocando.surpresa === 'oculta'} />
+        </div>
+
+        {/* cantores numa faixa só, embaixo */}
+        {jogadores.length > 0 && (
+          <div className={`shrink-0 hidden md:block transition-opacity duration-500 ${introAtiva ? 'opacity-0' : ''}`}>
             <Cantores jogadores={jogadores} />
-          </div>
-          <div className="flex-1 min-w-0 h-full flex items-center justify-center">
-            {!mostrarGrafico && (
-              <LetraAoVivo letra={letra} getPos={getPos} tocando={tocandoAgora} isTV={isTV} duracao={duracao} carregando={letraCarregando} onIntro={setIntroAtiva} esconderPrevia={tocando.surpresa === 'oculta'} />
-            )}
-            {mostrarGrafico && (
-              <div className="w-full h-[min(26vh,260px)]">
-                <GraficoAfinacaoView
-                  notas={notas}
-                  jogadores={jogadores.map(j => ({ id: j.id, cor: j.cor }))}
-                  getPos={getPos}
-                  tocando={tocandoAgora}
-                  leve={isTV}
-                  tolerancia={TOLERANCIA_SEMITONS[cfg.dificuldade] ?? 1}
-                  ouvirServidor
-                  onGrafico={g => {
-                    graficoRef.current = g;
-                  }}
-                />
-              </div>
-            )}
-          </div>
-          <div className={`shrink-0 hidden md:block ${mostrarGrafico ? 'w-[clamp(150px,18vw,340px)]' : 'w-[clamp(120px,12vw,240px)]'}`} />
-        </div>
-
-        {/* letra embaixo, quando o gráfico ocupa o meio */}
-        {mostrarGrafico && (
-          <div className="shrink-0 flex justify-center">
-            <LetraAoVivo letra={letra} getPos={getPos} tocando={tocandoAgora} isTV={isTV} duracao={duracao} carregando={letraCarregando} onIntro={setIntroAtiva} />
           </div>
         )}
 
         {/* tempo / controles */}
-        <div className="shrink-0 mt-[2vh]">
+        <div className="shrink-0 mt-[1.5vh]">
           {isTV ? (
             <BarraTempo getPos={getPos} duracao={duracao} />
           ) : (

@@ -27,28 +27,69 @@ const PAUSA_MIN = 6; // s sem cantar para mostrar a barra de pausa
 /** A introdução termina este tanto antes da primeira linha: dá tempo do título voltar para o canto */
 const SAIDA_INTRO = 2.5;
 
-// Linha atual e próxima com o MESMO tamanho e sem quebra: quando a próxima vira a
-// atual ela não muda de tamanho nem de lugar (antes crescia, quebrava em duas e
-// embaralhava a leitura). Linha longa demais encolhe para caber (encaixar()).
+// Linha atual e próxima com o mesmo tamanho-base (a letra é o principal da tela: usa a
+// largura toda e cresce também pela altura). Quem decide o tamanho final é encaixar().
 const TAMANHO = {
-  atual: 'text-[clamp(1.7rem,3.6vw,4rem)] leading-[1.15]',
-  proxima: 'text-[clamp(1.7rem,3.6vw,4rem)] leading-[1.15]',
-  pequena: 'text-[clamp(1.05rem,2vw,2.3rem)] leading-tight',
+  atual: 'text-[clamp(1.8rem,min(4.6vw,8.4vh),5.6rem)] leading-[1.15]',
+  proxima: 'text-[clamp(1.8rem,min(4.6vw,8.4vh),5.6rem)] leading-[1.15]',
+  pequena: 'text-[clamp(1.05rem,min(2.3vw,4.2vh),2.8rem)] leading-tight',
 };
 
-/** Encolhe as linhas que não cabem na largura (mesma regra para todas) */
+/** Encolher mais que isto deixa a frase miúda: a partir daqui ela quebra em duas linhas */
+const MIN_ESCALA = 0.72;
+
+/** Põe uma linha na largura: encolhe um pouco ou, se for muito longa, quebra em 2 (ou 3) linhas */
+function ajustarLinha(el: HTMLElement, largura: number, base: number, podeQuebrar: boolean): number {
+  el.style.whiteSpace = '';
+  el.style.maxWidth = '';
+  el.style.textWrap = '';
+  el.style.fontSize = `${base}px`;
+  const w = el.scrollWidth;
+  if (w <= largura) return base;
+  const r = largura / w;
+  if (r >= MIN_ESCALA || !podeQuebrar) {
+    const fs = Math.floor(base * r * 10) / 10;
+    el.style.fontSize = `${fs}px`;
+    return fs;
+  }
+  let n = 2;
+  while (n < 3 && r * n * 0.9 < MIN_ESCALA) n++;
+  const fs = Math.floor(base * Math.min(1, r * n * 0.9) * 10) / 10;
+  el.style.whiteSpace = 'normal';
+  el.style.maxWidth = `${largura}px`;
+  el.style.textWrap = 'balance';
+  el.style.fontSize = `${fs}px`;
+  return fs;
+}
+
+/**
+ * Tamanho de cada linha:
+ * - a atual vem primeiro; longa demais quebra em duas em vez de virar letra miúda;
+ * - a próxima nunca fica maior que a atual, e as pequenas ficam bem menores;
+ * - no fim, se o bloco não cabe na altura, tudo encolhe junto.
+ */
 function encaixar(caixa: HTMLElement | null) {
   if (!caixa) return;
   // folga para a faixa da linha atual e para a borda que muitas TVs cortam (overscan)
-  const largura = caixa.clientWidth * 0.78;
-  caixa.querySelectorAll<HTMLElement>('[data-linha]').forEach(el => {
+  const largura = caixa.clientWidth * 0.86;
+  const linhas = [...caixa.querySelectorAll<HTMLElement>('[data-linha]')];
+  const baseDe = (el: HTMLElement) => {
     el.style.fontSize = '';
-    const w = el.scrollWidth;
-    if (w > largura) {
-      const base = parseFloat(getComputedStyle(el).fontSize);
-      el.style.fontSize = `${Math.floor(base * (largura / w) * 10) / 10}px`;
-    }
-  });
+    return parseFloat(getComputedStyle(el).fontSize);
+  };
+  const atual = linhas.find(el => el.dataset.linha === 'atual');
+  const fsAtual = atual ? ajustarLinha(atual, largura, baseDe(atual), true) : Infinity;
+  for (const el of linhas) {
+    if (el === atual) continue;
+    if (el.dataset.linha === 'proxima') ajustarLinha(el, largura, Math.min(baseDe(el), fsAtual), true);
+    else ajustarLinha(el, largura, Math.min(baseDe(el), fsAtual * 0.62), false);
+  }
+  // altura: o bloco da letra não pode passar da área dele
+  const disponivel = caixa.parentElement?.clientHeight ?? 0;
+  for (let i = 0; i < 2 && disponivel > 0 && caixa.scrollHeight > disponivel; i++) {
+    const f = (disponivel / caixa.scrollHeight) * 0.97;
+    for (const el of linhas) el.style.fontSize = `${Math.floor(parseFloat(el.style.fontSize) * f * 10) / 10}px`;
+  }
 }
 
 export default function LetraAoVivo({ letra, getPos, duracao, carregando, onIntro, esconderPrevia }: Props) {
@@ -83,6 +124,7 @@ export default function LetraAoVivo({ letra, getPos, duracao, carregando, onIntr
     if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => encaixar(el));
     ro.observe(el);
+    if (el.parentElement) ro.observe(el.parentElement); // a altura disponível também conta
     // a fonte da letra pode chegar depois da primeira medida (TV lenta): mede de novo
     document.fonts?.ready.then(() => encaixar(el)).catch(() => {});
     return () => ro.disconnect();
@@ -233,7 +275,7 @@ export default function LetraAoVivo({ letra, getPos, duracao, carregando, onIntr
               <p className={`${base} ${tam} invisible ${papel === 'atual' ? 'letra-faixa my-1' : ''}`}>.</p>
             ) : papel === 'atual' ? (
               <div className="letra-faixa my-1 max-w-full">
-                <p data-linha className={`${base} ${tam} drop-shadow-[0_5px_0_rgba(40,8,80,0.55)]`}>
+                <p data-linha="atual" className={`${base} ${tam} drop-shadow-[0_5px_0_rgba(40,8,80,0.55)]`}>
                   {l.words?.length ? (
                     marcarBacking(l.words.map(w => w.w)).map(({ texto, bv }, wi) => (
                       <React.Fragment key={`${k}-${wi}`}>
@@ -254,9 +296,9 @@ export default function LetraAoVivo({ letra, getPos, duracao, carregando, onIntr
                 </p>
               </div>
             ) : papel === 'proxima' ? (
-              <p data-linha className={`${base} ${tam} text-white/85 py-1 drop-shadow-[0_3px_0_rgba(40,8,80,0.5)]`}><TextoComBacking texto={l.text} /></p>
+              <p data-linha="proxima" className={`${base} ${tam} text-white/85 py-1 drop-shadow-[0_3px_0_rgba(40,8,80,0.5)]`}><TextoComBacking texto={l.text} /></p>
             ) : (
-              <p data-linha className={`${base} ${tam} text-white/45 py-0.5 ${papel === 'anterior' ? 'mb-2' : 'mt-1'}`}><TextoComBacking texto={l.text} /></p>
+              <p data-linha="pequena" className={`${base} ${tam} text-white/45 py-0.5 ${papel === 'anterior' ? 'mb-2' : 'mt-1'}`}><TextoComBacking texto={l.text} /></p>
             )}
           </div>
         );
